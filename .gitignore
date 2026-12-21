@@ -9,3 +9,5 @@ out/
 *.pem
 submodules.txt
 __pycache__/
+*.dpapi
+private-dolphin-duo/
