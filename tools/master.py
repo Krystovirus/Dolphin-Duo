@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Resolve Dolphin master once, without editing the repository's published pins."""
-import json
+import tempfile
 import os
 from pathlib import Path
 import re
 import subprocess
-from urllib.request import urlopen
+
+UPSTREAM = "https://github.com/dolphin-emu/dolphin.git"
 
 
 def candidate(old, previous, run, remote, compare):
@@ -16,8 +17,7 @@ def candidate(old, previous, run, remote, compare):
         raise ValueError("Unexpected upstream master response")
     new = match[1]
     if new != old:
-        data = compare(old, new)
-        if data.get("status") != "ahead" or data.get("merge_base_commit", {}).get("sha") != old:
+        if not compare(old, new):
             raise ValueError("Upstream diverged from the reviewed pin. Review before updating.")
     code = previous + run
     if not (0 < previous < code < 2100000000):
@@ -26,16 +26,22 @@ def candidate(old, previous, run, remote, compare):
 
 
 def compare_git(base, head):
-    url = f"https://api.github.com/repos/dolphin-emu/dolphin/compare/{base}...{head}?per_page=1"
-    with urlopen(url, timeout=30) as reply:
-        return json.load(reply)
+    # Keep the history check independent of REST quotas and check the exact SHA.
+    # Limit history downloads. An out-of-range pin requires a manual review.
+    with tempfile.TemporaryDirectory() as repo:
+        def git(*args):
+            subprocess.run(["git", *args], cwd=repo, check=True, timeout=120)
+        git("init", "--bare", "-q")
+        git("fetch", "--quiet", "--no-tags", "--depth=4096", "--filter=tree:0", UPSTREAM, head)
+        git("merge-base", "--is-ancestor", base, head)
+        return True
 
 
 def main():
     files = [Path(p + ".txt") for p in ("upstream", "version-code", "version-name")]
     old, code, name = (p.read_text("ascii").strip() for p in files)
     remote = subprocess.check_output(
-        ["git", "ls-remote", "--exit-code", "https://github.com/dolphin-emu/dolphin.git",
+        ["git", "ls-remote", "--exit-code", UPSTREAM,
          "refs/heads/master"], text=True, timeout=60)
     values = candidate(old, int(code), int(os.environ["GITHUB_RUN_NUMBER"]), remote, compare_git)
     print(f"Reviewed base {old} ({name}) -> master {values[0]} ({values[2]})")
