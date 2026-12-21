@@ -20,7 +20,8 @@ python3 ../configure.py "$code" "$name"
 git -c submodule.Externals/Qt.update=none -c submodule.Externals/FFmpeg-bin.update=none submodule update --init --recursive --depth 1 --jobs 6 -- ':!Externals/Qt' ':!Externals/FFmpeg-bin'
 git submodule status --recursive > "$here/submodules.txt"
 cd Source/Android
-bash gradlew --no-daemon --max-workers=3 --console=plain :app:compileReleaseKotlin :app:assembleRelease
+bash gradlew --max-workers=3 --console=plain :app:compileReleaseKotlin
+bash gradlew --max-workers=3 --console=plain :app:assembleRelease
 cd "$here"
 mkdir out
 cp upstream/Source/Android/app/build/outputs/apk/release/*unsigned.apk out/Dolphin-Duo-unsigned.apk

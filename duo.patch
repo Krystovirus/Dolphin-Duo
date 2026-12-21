@@ -508,7 +508,7 @@ diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features
 new file mode 100644
 --- /dev/null
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/ExternalDisplayManager.kt
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,153 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +package org.dolphinemu.dolphinemu.features.dualscreen
@@ -546,14 +546,27 @@ new file mode 100644
 +            return
 +        }
 +
-+        dismissPresentation()
++        // Removing the frame consumer may synchronously change the active GBA.
++        started = false
 +        GbaHostBridge.removeListener(this)
 +        displayManager.unregisterDisplayListener(this)
-+        started = false
++        dismissPresentation()
 +    }
 +
++    private var refreshing = false
++
 +    fun refresh() {
-+        if (!started || !BooleanSetting.MAIN_DUAL_SCREEN_EXTERNAL_DISPLAY.boolean) {
++        if (!started || refreshing) return
++        refreshing = true
++        try {
++            refreshDisplay()
++        } finally {
++            refreshing = false
++        }
++    }
++
++    private fun refreshDisplay() {
++        if (!BooleanSetting.MAIN_DUAL_SCREEN_EXTERNAL_DISPLAY.boolean) {
 +            dismissPresentation()
 +            return
 +        }
@@ -603,9 +616,10 @@ new file mode 100644
 +        refresh()
 +
 +    private fun dismissPresentation() {
-+        presentation?.clearPointerState()
-+        presentation?.dismiss()
++        val previous = presentation
 +        presentation = null
++        previous?.clearPointerState()
++        previous?.dismiss()
 +    }
 +
 +    private fun resolveMode(): DualScreenPresentation.Mode {

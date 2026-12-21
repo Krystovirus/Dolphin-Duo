@@ -46,3 +46,16 @@ jobs:
           path: out/
           if-no-files-found: error
           retention-days: 10
+      - name: Bundle matching source with dependencies
+        run: |
+          tar --exclude-vcs --exclude=upstream/Source/Android/.gradle --exclude=upstream/Source/Android/.kotlin \
+            --exclude=upstream/Source/Android/app/.cxx --exclude=upstream/Source/Android/app/build \
+            --exclude=upstream/Source/Android/benchmark/build --exclude=upstream/Source/Android/build \
+            --exclude=upstream/Source/Android/local.properties \
+            -czf Dolphin-Duo-source.tar.gz upstream README.md LICENSE duo.patch build.sh configure.py verify.py upstream.txt submodules.txt version-*.txt .github/workflows checks
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Dolphin-Duo-source
+          path: Dolphin-Duo-source.tar.gz
+          compression-level: 0
+          retention-days: 10
