@@ -18,6 +18,7 @@ change('versionCode = getBuildVersionCode()', 'versionCode = ' + code)
 change('versionName = getGitVersion()', 'versionName = "' + version + '"')
 change('"app_name_suffixed", "Dolphin Emulator"', '"app_name_suffixed", "Dolphin Duo"')
 change('abiFilters += listOf("arm64-v8a", "x86_64")','abiFilters += listOf("arm64-v8a")')
+change('ndkVersion = "30.0.15729638"', 'ndkVersion = "30.0.16248370"')
 change('version = "3.25.0+"','version = "3.31.6"')
 change('"-DCMAKE_BUILD_TYPE=RelWithDebInfo"', '''"-DCMAKE_BUILD_TYPE=Release",
                     "-DENABLE_TESTS=OFF", "-DUSE_MGBA=ON",
