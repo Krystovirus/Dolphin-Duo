@@ -27,7 +27,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ccache
-          sdkmanager 'platforms;android-37' 'build-tools;36.0.0' 'ndk;30.0.15729638' 'cmake;3.31.6'
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" --list > "$RUNNER_TEMP/available.txt"
+          platform=$(awk '$1 == "platforms;android-37" || $1 == "platforms;android-37.0" {print $1; exit}' "$RUNNER_TEMP/available.txt")
+          test -n "$platform"
+          "$sdk" "$platform" 'build-tools;36.0.0' 'ndk;30.0.15729638' 'cmake;3.31.6'
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: .ccache
