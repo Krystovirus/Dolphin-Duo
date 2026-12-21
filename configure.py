@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Configure a separate ARM64 application. Only run inside a fresh Dolphin checkout."""
 from pathlib import Path
-import re, sys, os, xml.etree.ElementTree as ET
+import shutil, re, sys, os, xml.etree.ElementTree as ET
 code, version = sys.argv[1:]
 if not (code.isdecimal() and 0 < int(code) < 2100000000 and re.fullmatch(r'[\w.-]{1,60}', version)):
     raise SystemExit('Invalid Duo version')
@@ -23,6 +23,7 @@ change('"-DCMAKE_BUILD_TYPE=RelWithDebInfo"', '''"-DCMAKE_BUILD_TYPE=Release",
                     "-DENABLE_TESTS=OFF", "-DUSE_MGBA=ON",
                     "-DENABLE_CCACHE=ON"''')
 change('//targets("main"', 'targets("main"')
+if not shutil.which("ccache"): change("-DENABLE_CCACHE=ON", "-DENABLE_CCACHE=OFF")
 manifest = (app/'src/main/AndroidManifest.xml').read_text('utf8')
 if manifest.count('$'+'{applicationId}.') < 2 or 'org.dolphinemu.dolphinemu.' in manifest:
     raise SystemExit('Check Android authorities before packaging')

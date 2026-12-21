@@ -25,8 +25,9 @@ jobs:
           java-version: '21'
       - name: Install Android tools
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ccache
+          if ! command -v ccache > /dev/null; then
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq && sudo apt-get install -y --no-install-recommends ccache || echo 'Compiler cache unavailable'
+          fi
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdk" --list > "$RUNNER_TEMP/available.txt"
           platform=$(awk '$1 == "platforms;android-37" || $1 == "platforms;android-37.0" {print $1; exit}' "$RUNNER_TEMP/available.txt")
