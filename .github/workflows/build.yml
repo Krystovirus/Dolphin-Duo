@@ -1,9 +1,21 @@
 name: Build Dolphin Duo
 on:
   workflow_dispatch:
+    inputs:
+      source:
+        description: Dolphin revision
+        type: choice
+        required: true
+        default: pinned
+        options: [pinned, master]
+      check_only:
+        description: Check patch and display logic only (uncheck to build unsigned APK)
+        type: boolean
+        default: true
+        required: true
   push:
-    branches: ['build/**']
-    paths: ['duo.patch', 'configure.py', 'build.sh', 'verify.py', 'upstream.txt', 'version-*.txt', '.github/workflows/build.yml']
+    branches: [main, 'build/**']
+    paths: ['checks/**', 'tools/*.py', 'duo.patch', 'configure.py', 'build.sh', 'verify.py', 'upstream.txt', 'version-*.txt', '.github/workflows/build.yml']
 permissions:
   contents: read
 jobs:
@@ -11,6 +23,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 115
     env:
+      DUO_SOURCE: ${{ inputs.source || (github.ref == 'refs/heads/main' && 'master') || 'pinned' }}
+      CHECK_ONLY: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.check_only || false }}
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1800M
       CCACHE_COMPRESS: 'true'
@@ -23,7 +37,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Check revision selection logic
+        run: python3 tools/test_master.py
+      - name: Pin master candidate for this run
+        if: env.DUO_SOURCE == 'master'
+        run: python3 tools/master.py
+      - name: Record exact candidate
+        run: |
+          echo "Dolphin $(cat upstream.txt) · $(cat version-name.txt) · Android $(cat version-code.txt)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check patch, display and controller logic without compiling an APK
+        if: env.CHECK_ONLY == 'true'
+        run: bash build.sh --check
       - name: Install Android tools
+        if: env.CHECK_ONLY != 'true'
         run: |
           if ! command -v ccache > /dev/null; then
             sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq && sudo apt-get install -y --no-install-recommends ccache || echo 'Compiler cache unavailable'
@@ -34,26 +60,31 @@ jobs:
           test -n "$platform"
           "$sdk" "$platform" 'build-tools;36.0.0' 'ndk;30.0.16248370' 'cmake;3.31.6'
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: env.CHECK_ONLY != 'true'
         with:
           path: .ccache
-          key: duo-ndk30-${{ github.sha }}
+          key: duo-ndk30-${{ hashFiles('upstream.txt', 'duo.patch', 'configure.py') }}
           restore-keys: duo-ndk30-
       - name: Compile ARM64 and check GBA Link
+        if: env.CHECK_ONLY != 'true'
         run: bash build.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: env.CHECK_ONLY != 'true'
         with:
           name: Dolphin-Duo-arm64
           path: out/
           if-no-files-found: error
           retention-days: 10
       - name: Bundle matching source with dependencies
+        if: env.CHECK_ONLY != 'true'
         run: |
           tar --exclude-vcs --exclude=upstream/Source/Android/.gradle --exclude=upstream/Source/Android/.kotlin \
             --exclude=upstream/Source/Android/app/.cxx --exclude=upstream/Source/Android/app/build \
             --exclude=upstream/Source/Android/benchmark/build --exclude=upstream/Source/Android/build \
             --exclude=upstream/Source/Android/local.properties \
-            -czf Dolphin-Duo-source.tar.gz upstream README.md LICENSE duo.patch build.sh configure.py verify.py upstream.txt submodules.txt version-*.txt .github/workflows checks
+            -czf Dolphin-Duo-source.tar.gz upstream README.md LICENSE duo.patch build.sh configure.py verify.py upstream.txt submodules.txt version-*.txt .github/workflows checks tools
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: env.CHECK_ONLY != 'true'
         with:
           name: Dolphin-Duo-source
           path: Dolphin-Duo-source.tar.gz

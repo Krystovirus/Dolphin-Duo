@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -euo pipefail
 cd "$(dirname "$0")"
+case "${1:-}" in
+  ""|--check) ;;
+  *) echo 'Usage: bash build.sh [--check]' >&2; exit 2 ;;
+esac
 ref=$(cat upstream.txt)
 [[ $ref =~ ^[0-9a-f]{40}$ ]]
 code=$(cat version-code.txt)
@@ -17,6 +21,11 @@ test "$(git rev-parse HEAD)" = "$ref"
 git apply --check ../duo.patch
 git apply ../duo.patch
 python3 ../configure.py "$code" "$name"
+bash "$here/checks/run.sh"
+if [[ ${1:-} == --check ]]; then
+    echo "Patch and host tests passed for $ref. APK compilation skipped."
+    exit 0
+fi
 git -c submodule.Externals/Qt.update=none -c submodule.Externals/FFmpeg-bin.update=none submodule update --init --recursive --depth 1 --jobs 6 -- ':!Externals/Qt' ':!Externals/FFmpeg-bin'
 git submodule status --recursive > "$here/submodules.txt"
 cd Source/Android
