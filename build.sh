@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -euo pipefail
+cd "$(dirname "$0")"
+ref=$(cat upstream.txt)
+[[ $ref =~ ^[0-9a-f]{40}$ ]]
+code=$(cat version-code.txt)
+name=$(cat version-name.txt)
+here=$PWD
+mkdir upstream
+cd upstream
+git init -q
+git remote add origin https://github.com/dolphin-emu/dolphin.git
+git fetch --depth 1 --no-tags origin "$ref"
+git checkout -q --detach FETCH_HEAD
+test "$(git rev-parse HEAD)" = "$ref"
+git apply --check ../duo.patch
+git apply ../duo.patch
+python3 ../configure.py "$code" "$name"
+git -c submodule.Externals/Qt.update=none -c submodule.Externals/FFmpeg-bin.update=none submodule update --init --recursive --depth 1 --jobs 6 -- ':!Externals/Qt' ':!Externals/FFmpeg-bin'
+git submodule status --recursive > "$here/submodules.txt"
+cd Source/Android
+bash gradlew --no-daemon --max-workers=3 --console=plain :app:compileReleaseKotlin :app:assembleRelease
+cd "$here"
+mkdir out
+cp upstream/Source/Android/app/build/outputs/apk/release/*unsigned.apk out/Dolphin-Duo-unsigned.apk
+python3 verify.py out/Dolphin-Duo-unsigned.apk
+cp submodules.txt upstream.txt version-code.txt version-name.txt out/
+(cd out && sha256sum *.apk > SHA256SUMS)

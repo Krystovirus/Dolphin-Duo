@@ -1,0 +1,11 @@
+upstream/
+out/
+.ccache/
+*.apk
+*.jks
+*.keystore
+*.p12
+*.key
+*.pem
+submodules.txt
+__pycache__/

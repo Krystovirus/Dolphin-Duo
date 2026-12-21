@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Configure a separate ARM64 application. Only run inside a fresh Dolphin checkout."""
+from pathlib import Path
+import re, sys, os, xml.etree.ElementTree as ET
+code, version = sys.argv[1:]
+if not (code.isdecimal() and 0 < int(code) < 2100000000 and re.fullmatch(r'[\w.-]{1,60}', version)):
+    raise SystemExit('Invalid Duo version')
+app = Path('Source/Android/app')
+gradle = app / 'build.gradle.kts'
+data = gradle.read_text('utf-8')
+def change(old, new):
+    global data
+    if data.count(old) != 1:
+        raise SystemExit(f'Unexpected Android Gradle file near {old!r}. Review the upstream change.')
+    data = data.replace(old, new)
+change('applicationId = "org.dolphinemu.dolphinemu"', 'applicationId = "io.github.krystovirus.dolphinduo"')
+change('versionCode = getBuildVersionCode()', 'versionCode = ' + code)
+change('versionName = getGitVersion()', 'versionName = "' + version + '"')
+change('"app_name_suffixed", "Dolphin Emulator"', '"app_name_suffixed", "Dolphin Duo"')
+change('abiFilters += listOf("arm64-v8a", "x86_64")','abiFilters += listOf("arm64-v8a")')
+change('version = "3.25.0+"','version = "3.31.6"')
+change('"-DCMAKE_BUILD_TYPE=RelWithDebInfo"', '''"-DCMAKE_BUILD_TYPE=Release",
+                    "-DENABLE_TESTS=OFF", "-DUSE_MGBA=ON",
+                    "-DENABLE_CCACHE=ON"''')
+change('//targets("main"', 'targets("main"')
+manifest = (app/'src/main/AndroidManifest.xml').read_text('utf8')
+if manifest.count('$'+'{applicationId}.') < 2 or 'org.dolphinemu.dolphinemu.' in manifest:
+    raise SystemExit('Check Android authorities before packaging')
+java = app/'src/main/java/org/dolphinemu/dolphinemu'
+def require(path,*symbols):
+    data = Path(path).read_text('utf8')
+    for s in symbols:
+        if s not in data:
+            raise SystemExit(f'Missing {s} in {path}')
+require(java/'features/dualscreen/ExternalDisplayManager.kt','DISPLAY_CATEGORY_PRESENTATION','GBA_SCREEN','InvalidDisplayException')
+require(java/'features/dualscreen/GbaHostBridge.kt','fun onFrame','fun onGameChanged','fun onCoreStopped')
+require(java/'features/settings/ui/SettingsFragmentPresenter.kt','addGbaLinkSettings','addGbaPadSubSettings','getGbaPad','gba_bios_path')
+require(java/'activities/EmulationActivity.kt','externalDisplayManager.start()', 'externalDisplayManager.stop()', 'GbaBootManager.continueAfterBiosCheck')
+require('Source/Android/jni/MainAndroid.cpp','return CreateAndroidGBAHost')
+require('Source/Android/jni/AndroidCommon/IDCache.cpp','features/dualscreen/GbaHostBridge','"onFrame"')
+require('Source/Android/jni/CMakeLists.txt','AndroidGBAHost.cpp')
+require('Source/Core/Core/HW/SI/SI_Device.cpp','SIDEVICE_GC_GBA_EMULATED')
+actions = re.findall(r'const val MENU_ACTION_(\w+) = (\d+)',(java/'activities/EmulationActivity.kt').read_text('utf8'))
+if len({n for k,n in actions}) != len(actions) or not {'TOGGLE_GBA_SCREEN','GBA_PACKS','RESET'} <= {k for k,n in actions}:
+    raise SystemExit('Review menu action IDs')
+for file in (app/'src/main/res').glob('layout*/fragment_emulation.xml'):
+    ET.parse(file)
+for name in ['strings','arrays']:
+    ET.parse(app/f'src/main/res/values/{name}.xml')
+gradle.write_text(data,'utf8')
+print('Duo checks passed',code,version)
