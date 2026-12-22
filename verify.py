@@ -7,8 +7,8 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     elf = apk.read(libs[0])
     dex = b''.join(apk.read(n) for n in apk.namelist() if re.fullmatch(r'classes\d*\.dex', n))
     if elf[:5]!=b'\x7fELF\x02' or elf[18:20]!=b'\xb7\x00': raise SystemExit('Wrong CPU')
-    for buf, required in [(elf, [b'features/dualscreen/GbaHostBridge', b'onFrame', b'InputOverrider_registerGba', b'EmulatedController_getGbaPad']),
-                          (dex, [b'features/dualscreen/GbaHostBridge;', b'GBALinkExternalDisplay', b'DualScreenExternalDisplay',b'onGameChanged',b'onCoreStopped',b'onFrame',b'android/app/Presentation;', b'android.hardware.display.category.PRESENTATION'])]:
+    for buf, required in [(elf, [b'DuoPanorama', b'features/dualscreen/GbaHostBridge', b'onFrame', b'InputOverrider_registerGba', b'EmulatedController_getGbaPad']),
+                          (dex, [b'DuoPanorama', b'features/dualscreen/GbaHostBridge;', b'GBALinkExternalDisplay', b'DualScreenExternalDisplay',b'onGameChanged',b'onCoreStopped',b'onFrame',b'android/app/Presentation;', b'android.hardware.display.category.PRESENTATION'])]:
         for token in required:
             if token not in buf: raise SystemExit('Missing Android GBA integration: '+repr(token))
     print('APK passed ARM64, JNI, GBA frame callbacks, settings and secondary display checks')

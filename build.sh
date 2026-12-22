@@ -21,6 +21,9 @@ test "$(git rev-parse HEAD)" = "$ref"
 git apply --check ../duo.patch
 git apply ../duo.patch
 python3 ../configure.py "$code" "$name"
+python3 ../tools/panorama.py
+c++ -std=c++20 -ISource/Core/VideoCommon ../checks/panorama.cpp -o "$here/panorama-test"
+"$here/panorama-test"
 bash "$here/checks/run.sh"
 if [[ ${1:-} == --check ]]; then
     echo "Patch and host tests passed for $ref. APK compilation skipped."
