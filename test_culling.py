@@ -134,7 +134,10 @@ int main() {
   check(Mode::Profile);
   GFX_DUO_WIDE=true; check(Mode::Profile); GFX_DUO_WIDE=false;
   check(Mode::Wide,"GALE01",1);
-  check(Mode::UserCode,"GUGE69"); check(Mode::Wide,"GMXP70"); check(Mode::Wide,"G4SP01");
+  for (auto id:{"GUGE69","GUGP69","GUGD69","GUGF69","G2NJ13"})
+    check(Mode::UserCode,id,0);
+  check(Mode::Wide,"GUGJ13",0);
+  check(Mode::Wide,"GMXP70"); check(Mode::Wide,"G4SP01");
   auto& sys=Core::System::GetInstance();
   sys.wii=true; check(Mode::Manual,"SF8E01"); check(Mode::Manual); sys.wii=false;
   sys.triforce=true; check(Mode::Manual); sys.triforce=false;

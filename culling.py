@@ -210,7 +210,8 @@ static void Select(Common::IniFile& local, const std::string& id, u16 revision)
   if (isolated)
     Config::SetCurrent(Config::MAIN_ENABLE_CHEATS, true);
 
-  const bool native = id == "GUGE69" || id == "GUGP69" || id == "GUGJ13";
+  const bool native = id == "GUGE69" || id == "GUGP69" || id == "GUGD69" ||
+                      id == "GUGF69" || id == "G2NJ13";
   const Mode mode = native && !(cheats && active) ? Mode::UserCode :
       Choose(cheats || isolated, active, manual_wide, user_override, matches == 1);
   std::string_view label = "manual settings";
