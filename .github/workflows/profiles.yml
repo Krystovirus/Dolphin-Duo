@@ -1,0 +1,83 @@
+name: Dolphin Duo Profiles Lab
+on:
+  push:
+    branches: ['lab/gc-profiles']
+    paths: ['profiles.py', 'test_profiles.py', 'build-profiles.sh', '.github/workflows/profiles.yml']
+concurrency:
+  group: dolphin-duo-profiles-lab
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1800M
+      CCACHE_COMPRESS: 'true'
+      CMAKE_BUILD_PARALLEL_LEVEL: '4'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android tools
+        run: |
+          if ! command -v ccache > /dev/null; then
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq && sudo apt-get install -y --no-install-recommends ccache || echo 'Compiler cache unavailable'
+          fi
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" --list > "$RUNNER_TEMP/available.txt"
+          platform=$(awk '$1 == "platforms;android-37" || $1 == "platforms;android-37.0" {print $1; exit}' "$RUNNER_TEMP/available.txt")
+          test -n "$platform"
+          "$sdk" "$platform" 'build-tools;36.0.0' 'ndk;30.0.16248370' 'cmake;3.31.6'
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .ccache
+          key: profiles-duo-ndk30-${{ github.sha }}
+          restore-keys: duo-ndk30-
+      - name: Compile ARM64 and check GameCube profiles and GBA Link
+        run: |
+          bash build-profiles.sh
+      - name: Sign isolated lab APK with a disposable key and verify package
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          src=out/Dolphin-Duo-unsigned.apk
+          dst=out/Dolphin-Duo-Profiles-arm64.apk
+          "$tools/aapt2" dump badging "$src" > "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='io.github.krystovirus.dolphinduo.profiles'" "$RUNNER_TEMP/package.txt"
+          export LABPASS="$(openssl rand -hex 24)"
+          ks="$RUNNER_TEMP/duo-profiles.p12"
+          keytool -genkeypair -keystore "$ks" -alias lab -storepass:env LABPASS -keypass:env LABPASS -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=Dolphin-Duo Profiles Lab" -noprompt
+          "$tools/apksigner" sign --ks "$ks" --ks-pass env:LABPASS --key-pass env:LABPASS --out "$dst" "$src"
+          "$tools/apksigner" verify --verbose --print-certs "$dst"
+          python3 verify.py "$dst"
+          python3 profiles.py --verify "$dst"
+          mkdir lab
+          cp "$dst" lab/
+          (cd lab && sha256sum *.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Dolphin-Duo-Profiles-arm64
+          path: lab/
+          if-no-files-found: error
+          retention-days: 10
+      - name: Bundle matching source with dependencies
+        run: |
+          tar --exclude-vcs --exclude=upstream/Source/Android/.gradle --exclude=upstream/Source/Android/.kotlin \
+            --exclude=upstream/Source/Android/app/.cxx --exclude=upstream/Source/Android/app/build \
+            --exclude=upstream/Source/Android/benchmark/build --exclude=upstream/Source/Android/build \
+            --exclude=upstream/Source/Android/local.properties \
+            -czf Dolphin-Duo-source.tar.gz upstream README.md LICENSE duo.patch build.sh configure.py profiles.py test_profiles.py build-profiles.sh PROFILES.md tools verify.py upstream.txt submodules.txt version-*.txt .github/workflows checks
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Dolphin-Duo-Profiles-source
+          path: Dolphin-Duo-source.tar.gz
+          compression-level: 0
+          retention-days: 10
