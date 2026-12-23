@@ -11,4 +11,7 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
                           (dex, [b'features/dualscreen/GbaHostBridge;', b'GBALinkExternalDisplay', b'DualScreenExternalDisplay',b'onGameChanged',b'onCoreStopped',b'onFrame',b'android/app/Presentation;', b'android.hardware.display.category.PRESENTATION'])]:
         for token in required:
             if token not in buf: raise SystemExit('Missing Android GBA integration: '+repr(token))
+    for payload in (elf, dex):
+        if b'DuoWide' not in payload or b'DuoWideHud' in payload:
+            raise SystemExit('Expected the single Duo Wide switch in the Android and native layers')
     print('APK passed ARM64, JNI, GBA frame callbacks, settings and secondary display checks')

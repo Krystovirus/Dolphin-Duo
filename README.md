@@ -8,6 +8,15 @@ An unofficial build of [Dolphin](https://github.com/dolphin-emu/dolphin) for dua
 
 ## Русский
 
+### Duo Wide (экспериментальная)
+
+В сборках из этой ветки откройте **Graphics Settings → Enhancements → Duo Wide**. В опубликованном APK 2609-398-duo.1 этой функции ещё нет.
+
+- Режим по умолчанию выключен. Для проверки включите его в настройках отдельной игры. Оставьте **Widescreen Hack** выключенным — Duo Wide сам использует ту же коррекцию перспективы. При включённом стереорежиме профиль не применяется.
+- На время работы профиль подстраивает 3D-обзор под окно и отключает обрезку. Он сохраняет прежние настройки и не меняет внутреннее разрешение. Меню и индикаторы могут растягиваться.
+- Если по краям пропадают объекты или фон, отключите Duo Wide для этой игры. При наличии родного режима 16:9 или совместимого кода Gecko/AR используйте его отдельно. Менять образ игры не нужно.
+- В основной ветке нет отдельной коррекции интерфейса из тестовой версии. Она могла разделить кадр на полосы в Need for Speed Underground 2.
+
 ### Установка и сохранения
 
 1. Установи APK рядом со старым Dolphin и сначала открой **Dolphin Duo** напрямую. У приложений разные данные. ES-DE продолжит запускать тот эмулятор, который был выбран раньше.
@@ -33,6 +42,15 @@ An unofficial build of [Dolphin](https://github.com/dolphin-emu/dolphin) for dua
 Install the ARM64 APK alongside your existing Dolphin. For migration, export a ZIP in the old app under **Settings → Config → User Data**, then import it in a fresh Duo installation. Import replaces all data in the receiving app. Keep the original ZIP and check in-game saves, storage permissions and controls before switching your frontend.
 
 For [Four Swords Adventures](https://wiki.dolphin-emu.org/index.php?title=The_Legend_of_Zelda:_Four_Swords_Adventures), select **GameCube Input → GameCube Controller 1 → Emulated GBA**, map the GBA controls, and choose your own 16 KiB BIOS under **Config → GameCube → GBA Settings**. Leave **GBA ROM 1** empty for multiboot. Enable **Config → Interface → Use External Display** and **GBA Link → Use External Display for GBA Link**. Launch the GameCube game and enter a house or cave. Check **Show GBA Screen** in the emulation menu to diagnose display routing. No games or BIOS are included.
+
+### Duo Wide (experimental)
+
+In builds from this branch, open **Graphics Settings → Enhancements → Duo Wide**. The published 2609-398-duo.1 APK predates this feature.
+
+- The switch defaults to off. Try it per game. Leave **Widescreen Hack** off because Duo Wide already uses its perspective correction. The profile is inactive in stereo mode.
+- It fits the 3D view to the game window and disables cropping while active. Saved preferences and internal resolution stay unchanged. Menus and indicators can stretch.
+- If scenery disappears near the edges, disable Duo Wide for that game. Use native widescreen or a compatible Gecko/AR widescreen code on its own when available. The game image stays intact.
+- This branch omits the lab HUD correction that could split the frame into strips in Need for Speed Underground 2.
 
 ## Maintenance
 

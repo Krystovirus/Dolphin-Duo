@@ -49,5 +49,15 @@ for file in (app/'src/main/res').glob('layout*/fragment_emulation.xml'):
     ET.parse(file)
 for name in ['strings','arrays']:
     ET.parse(app/f'src/main/res/values/{name}.xml')
+# Validate the Android profile on pinned and upstream check-only builds.
+settings = java/'features/settings'
+require(settings/'model/BooleanSetting.kt', 'GFX_DUO_WIDE(Settings.FILE_GFX, Settings.SECTION_GFX_SETTINGS, "DuoWide", false)')
+require(settings/'ui/SettingsFragmentPresenter.kt', 'BooleanSetting.GFX_DUO_WIDE,', 'R.string.duo_wide_description')
+require('Source/Core/Core/Config/GraphicsSettings.cpp', 'GFX_DUO_WIDE{{System::GFX, "Settings", "DuoWide"}, false}')
+require('Source/Core/VideoCommon/VideoConfig.cpp', 'Config::Get(Config::GFX_DUO_WIDE) && stereo_mode == StereoMode::Off')
+for locale in ('values', 'values-ru'):
+    strings = ET.parse(app/'src/main/res'/locale/'duo_wide.xml').getroot()
+    if [node.get('name') for node in strings] != ['duo_wide', 'duo_wide_description']:
+        raise SystemExit(f'Review Duo Wide resources for {locale}')
 gradle.write_text(data,'utf8')
 print('Duo checks passed',code,version)

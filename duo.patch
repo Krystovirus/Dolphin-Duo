@@ -1941,11 +1941,10 @@ diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/BooleanSetting.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/BooleanSetting.kt
 --- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/BooleanSetting.kt
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/BooleanSetting.kt
-@@ -281,6 +281,36 @@
-         Settings.SECTION_INI_ANDROID,
+@@ -282,6 +282,36 @@
          "ShowInputOverlay",
          true
-+    ),
+     ),
 +    MAIN_DUAL_SCREEN_EXTERNAL_DISPLAY(
 +        Settings.FILE_DOLPHIN,
 +        Settings.SECTION_INI_ANDROID,
@@ -1975,9 +1974,18 @@ diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features
 +        Settings.SECTION_INI_GBA,
 +        "MuteLinkAudio",
 +        false
-     ),
++    ),
      MAIN_IR_ALWAYS_RECENTER(
          Settings.FILE_DOLPHIN,
+         Settings.SECTION_INI_ANDROID,
+@@ -678,6 +708,7 @@
+     SYSCONF_PAL60(Settings.FILE_SYSCONF, "IPL", "E60", true),
+     SYSCONF_WIIMOTE_MOTOR(Settings.FILE_SYSCONF, "BT", "MOT", true),
+     GFX_VSYNC(Settings.FILE_GFX, Settings.SECTION_GFX_HARDWARE, "VSync", false),
++    GFX_DUO_WIDE(Settings.FILE_GFX, Settings.SECTION_GFX_SETTINGS, "DuoWide", false),
+     GFX_WIDESCREEN_HACK(Settings.FILE_GFX, Settings.SECTION_GFX_SETTINGS, "wideScreenHack", false),
+     GFX_CROP_TO_ASPECT_RATIO(Settings.FILE_GFX, Settings.SECTION_GFX_SETTINGS, "Crop", false),
+     GFX_CROP_CUSTOM(Settings.FILE_GFX, Settings.SECTION_GFX_SETTINGS, "CropCustom", false),
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/IntSetting.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/IntSetting.kt
 --- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/IntSetting.kt
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/IntSetting.kt
@@ -2357,7 +2365,22 @@ diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features
      private fun addWiimoteSettings(sl: ArrayList<SettingsItem>) {
          sl.add(
              SingleChoiceSetting(
-@@ -2594,6 +2720,31 @@
+@@ -1768,6 +1894,14 @@
+                 BooleanSetting.GFX_ENHANCE_ARBITRARY_MIPMAP_DETECTION,
+                 R.string.arbitrary_mipmap_detection,
+                 R.string.arbitrary_mipmap_detection_description
++            )
++        )
++        sl.add(
++            SwitchSetting(
++                context,
++                BooleanSetting.GFX_DUO_WIDE,
++                R.string.duo_wide,
++                R.string.duo_wide_description
+             )
+         )
+         sl.add(
+@@ -2594,6 +2728,31 @@
                      )
                  )
              }
@@ -2389,7 +2412,7 @@ diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features
          }
      }
  
-@@ -2682,6 +2833,17 @@
+@@ -2682,6 +2841,17 @@
      private fun addWiimoteMotionInputSubSettings(
          sl: ArrayList<SettingsItem>, wiimoteNumber: Int
      ) {
@@ -4034,3 +4057,58 @@ diff --git a/Source/Core/InputCommon/ControllerInterface/Touch/InputOverrider.h 
  
  void SetControlState(int controller_index, ControlID control, double state);
  void ClearControlState(int controller_index, ControlID control);
+diff --git a/Source/Core/Core/Config/GraphicsSettings.h b/Source/Core/Core/Config/GraphicsSettings.h
+--- a/Source/Core/Core/Config/GraphicsSettings.h
++++ b/Source/Core/Core/Config/GraphicsSettings.h
+@@ -33,3 +33,4 @@
+ extern const Info<bool> GFX_WIDESCREEN_HACK;
++extern const Info<bool> GFX_DUO_WIDE;
+ extern const Info<AspectMode> GFX_ASPECT_RATIO;
+ extern const Info<int> GFX_CUSTOM_ASPECT_RATIO_WIDTH;
+diff --git a/Source/Core/Core/Config/GraphicsSettings.cpp b/Source/Core/Core/Config/GraphicsSettings.cpp
+--- a/Source/Core/Core/Config/GraphicsSettings.cpp
++++ b/Source/Core/Core/Config/GraphicsSettings.cpp
+@@ -21,3 +21,4 @@
+ const Info<bool> GFX_WIDESCREEN_HACK{{System::GFX, "Settings", "wideScreenHack"}, false};
++const Info<bool> GFX_DUO_WIDE{{System::GFX, "Settings", "DuoWide"}, false};
+ const Info<AspectMode> GFX_ASPECT_RATIO{{System::GFX, "Settings", "AspectRatio"}, AspectMode::Auto};
+ const Info<int> GFX_CUSTOM_ASPECT_RATIO_WIDTH{{System::GFX, "Settings", "CustomAspectRatioWidth"},
+diff --git a/Source/Core/VideoCommon/VideoConfig.cpp b/Source/Core/VideoCommon/VideoConfig.cpp
+--- a/Source/Core/VideoCommon/VideoConfig.cpp
++++ b/Source/Core/VideoCommon/VideoConfig.cpp
+@@ -170,4 +170,15 @@
+   stereo_mode = Config::Get(Config::GFX_STEREO_MODE);
++#ifdef __ANDROID__
++  // Use the window aspect and Dolphin's perspective correction together.
++  // Leave saved options and orthographic passes (including fullscreen effects) alone.
++  if (Config::Get(Config::GFX_DUO_WIDE) && stereo_mode == StereoMode::Off)
++  {
++    bWidescreenHack = true;
++    aspect_mode = AspectMode::Stretch;
++    bCropToAspectRatio = false;
++    bCropCustom = false;
++  }
++#endif
+   stereo_per_eye_resolution_full = Config::Get(Config::GFX_STEREO_PER_EYE_RESOLUTION_FULL);
+   stereo_depth = Config::Get(Config::GFX_STEREO_DEPTH) *
+                  Config::Get(Config::GFX_STEREO_DEPTH_PERCENTAGE) * 0.00001f;
+diff --git a/Source/Android/app/src/main/res/values/duo_wide.xml b/Source/Android/app/src/main/res/values/duo_wide.xml
+new file mode 100644
+--- /dev/null
++++ b/Source/Android/app/src/main/res/values/duo_wide.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="duo_wide">Duo Wide (experimental)</string>
++    <string name="duo_wide_description">Expands the 3D view to fit the window. Overrides aspect ratio and cropping. Widescreen Hack is included. Edges may be missing and menus may stretch. Disable for games with widescreen codes.</string>
++</resources>
+diff --git a/Source/Android/app/src/main/res/values-ru/duo_wide.xml b/Source/Android/app/src/main/res/values-ru/duo_wide.xml
+new file mode 100644
+--- /dev/null
++++ b/Source/Android/app/src/main/res/values-ru/duo_wide.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="duo_wide">Duo Wide — расширенный обзор (экспериментальная)</string>
++    <string name="duo_wide_description">Расширяет обзор в 3D по размеру окна. Временно заменяет настройки пропорций и обрезки. Widescreen Hack уже включён в режим. По краям могут исчезать объекты, а меню могут растягиваться. Отключите при использовании кодов 16:9.</string>
++</resources>
