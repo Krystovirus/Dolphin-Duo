@@ -4608,7 +4608,7 @@ index 3857a56..9c639f2 100644
      <string name="dual_screen_external_display">Use External Display</string>
      <string name="dual_screen_external_display_description">Automatically use an external display when GBA Link or Wii pointer touchpad support is configured.</string>
 diff --git a/Source/Core/Core/HW/SI/SI_DeviceGBA.cpp b/Source/Core/Core/HW/SI/SI_DeviceGBA.cpp
-index ef8b908..ef5d08a 100644
+index ef8b908..5978a3a 100644
 --- a/Source/Core/Core/HW/SI/SI_DeviceGBA.cpp
 +++ b/Source/Core/Core/HW/SI/SI_DeviceGBA.cpp
 @@ -18,6 +18,25 @@
@@ -4774,6 +4774,22 @@ index ef8b908..ef5d08a 100644
  }
  
  void GBAConnectionWaiter_Shutdown()
+@@ -216,11 +348,13 @@ int GBASockServer::Receive(u8* si_buffer, u8 bytes)
+   if (!m_client)
+     return 0;
+ 
+-  if (m_booted)
++  // Dolphin Duo: a GBA on another device answers a network's round trip later, after the command
++  // has already been checked for an answer (and the late one flushed before the next): until it
++  // has answered once ("booted"), wait for it a little too, so the game finds it at all
+   {
+     sf::SocketSelector selector;
+     selector.add(*m_client);
+-    (void)selector.wait(sf::milliseconds(1000));
++    (void)selector.wait(sf::milliseconds(m_booted ? 1000 : 50));
+   }
+ 
+   size_t num_received = 0;
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/activities/EmulationActivity.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/activities/EmulationActivity.kt
 index 94992df..d01982e 100644
 --- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/activities/EmulationActivity.kt
