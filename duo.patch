@@ -4113,15 +4113,16 @@ new file mode 100644
 +    <string name="duo_wide_description">Расширяет обзор в 3D по размеру окна. Временно заменяет настройки пропорций и обрезки. Widescreen Hack уже включён в режим. По краям могут исчезать объекты, а меню могут растягиваться. Отключите при использовании кодов 16:9.</string>
 +</resources>
 diff --git a/Source/Android/app/src/main/AndroidManifest.xml b/Source/Android/app/src/main/AndroidManifest.xml
-index 5ff6ff0..abffdd6 100644
+index 5ff6ff0..b159231 100644
 --- a/Source/Android/app/src/main/AndroidManifest.xml
 +++ b/Source/Android/app/src/main/AndroidManifest.xml
-@@ -26,6 +26,8 @@
+@@ -26,6 +26,9 @@
      <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
      <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
      <uses-permission android:name="android.permission.INTERNET"/>
 +    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
 +    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
++    <uses-permission android:name="android.permission.WAKE_LOCK"/>
      <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
      <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA"/>
      <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA"/>
@@ -4139,10 +4140,10 @@ index 6b7596f..2bddca0 100644
      companion object {
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt
 new file mode 100644
-index 0000000..515b418
+index 0000000..ca21441
 --- /dev/null
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,283 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +package org.dolphinemu.dolphinemu.features.dualscreen
@@ -4191,6 +4192,7 @@ index 0000000..515b418
 +    private var searchUntil = 0L
 +    private var thread: Thread? = null
 +    private var multicastLock: WifiManager.MulticastLock? = null
++    private var lowLatencyLock: WifiManager.WifiLock? = null
 +
 +    @JvmStatic
 +    fun start(context: Context) {
@@ -4204,6 +4206,19 @@ index 0000000..515b418
 +                }
 +            } catch (e: RuntimeException) {
 +                Log.w(TAG, "no multicast lock ($e): broadcasts from GBA Duo may not arrive, searching still works")
++            }
++            // the GBA cable waits on every answer over the network: Wi-Fi kept out of power saving
++            // (which holds packets back tens of milliseconds) while this runs
++            try {
++                val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager?
++                val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
++                else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
++                lowLatencyLock = wifi?.createWifiLock(mode, "dolphin-duo-gba-network")?.apply {
++                    setReferenceCounted(false)
++                    acquire()
++                }
++            } catch (e: RuntimeException) {
++                Log.w(TAG, "no low-latency Wi-Fi lock: $e")
 +            }
 +            thread = Thread({ run() }, "gba-duo-discovery").apply {
 +                isDaemon = true
