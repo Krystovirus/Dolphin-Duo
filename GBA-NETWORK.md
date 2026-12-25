@@ -24,3 +24,23 @@ during a game only.)
 Отдельное приложение (`io.github.krystovirus.dolphinduo.gbanet`, «Dolphin Duo GBA Net») с временной подписью: ставится рядом с Duo и Duo Culling. Папку игр и BIOS надо выбрать заново.
 
 Built with `.github/workflows/gba-network.yml` (the Culling lab build with a package of its own). The change is at the end of duo.patch: `SI_DeviceGBA.cpp` (the beacon, Linux and Android only), the port list (`arrays.xml`, `strings.xml`) and the port's page in `SettingsFragmentPresenter.kt` (this device's addresses).
+
+
+## GBA inside Dolphin, shown on GBA Duo
+
+A GameCube port set to **GBA (Integrated)** (the emulated GBA, `SIDEVICE_GC_GBA_EMULATED`)
+runs its GBA here, beside the GameCube, as on a PC: the cable needs no network, so Wind
+Waker's Tingle Tuner and Four Swords run at full speed. GBA Duo on another device can show
+that GBA's picture and play it with its own buttons (GBA Duo: Settings, Controls, **GBA
+inside Dolphin**). `jni/GBA/GbaRemoteServer.cpp`, TCP 54973:
+
+- GBA Duo sends `GBA-DUO-SCREEN 1` / `name=` / `port=` (1-4, 0 the first free) / an empty
+  line; Dolphin answers `H` and the port, or `N` when none is free.
+- Dolphin sends `F`, u16 width, u16 height, u32 size, then a zlib block of width x height
+  BGR555 pixels (u16), when the picture changes and once a second.
+- GBA Duo sends `K` and u16 GBA keys when they change and every 100 ms; they stand in for
+  that GBA's own controls (`Core/HW/GBARemote.h`, read by `SI_DeviceGBAEmu`). No keys for
+  3 s, or the connection closed: its own controls again.
+
+The beacon also gives `eports=` (the ports set to GBA (Integrated)) and `screen=54973`; the
+port page has Find GBA Duo too. The GBA's sound stays on this device for now.

@@ -4140,10 +4140,10 @@ index 6b7596f..2bddca0 100644
      companion object {
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt
 new file mode 100644
-index 0000000..ca21441
+index 0000000..1663358
 --- /dev/null
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,294 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +package org.dolphinemu.dolphinemu.features.dualscreen
@@ -4181,6 +4181,8 @@ index 0000000..ca21441
 +    const val QUERY_PORT = 54971
 +    const val BEACON_PORT = 54972
 +    private const val GBA_NETWORK_DEVICE = 5 // SIDEVICE_GC_GBA
++    private const val GBA_EMULATED_DEVICE = 13 // SIDEVICE_GC_GBA_EMULATED: shown on GBA Duo (GbaRemoteServer, TCP 54973)
++    const val SCREEN_PORT = 54973
 +    private const val PEER_TTL_MS = 8000L
 +    private const val SEARCH_MS = 30000L
 +
@@ -4234,7 +4236,7 @@ index 0000000..ca21441
 +    @JvmStatic
 +    fun startIfNetworkPort(context: Context) {
 +        try {
-+            if (ports().isNotEmpty()) start(context)
++            if (ports().isNotEmpty() || emulatedPorts().isNotEmpty()) start(context)
 +        } catch (e: Throwable) {
 +            Log.e(TAG, "start: $e")
 +        }
@@ -4279,7 +4281,12 @@ index 0000000..ca21441
 +        return out
 +    }
 +
-+    private fun ports(): String {
++    private fun ports(): String = portsOf(GBA_NETWORK_DEVICE)
++
++    /** the ports set to an emulated GBA, which GBA Duo can show and play (beacon's eports=) */
++    private fun emulatedPorts(): String = portsOf(GBA_EMULATED_DEVICE)
++
++    private fun portsOf(device: Int): String {
 +        val settings = arrayOf(
 +            IntSetting.MAIN_SI_DEVICE_0, IntSetting.MAIN_SI_DEVICE_1,
 +            IntSetting.MAIN_SI_DEVICE_2, IntSetting.MAIN_SI_DEVICE_3
@@ -4289,7 +4296,7 @@ index 0000000..ca21441
 +        if (!DirectoryInitialization.areDolphinDirectoriesReady()) return ""
 +        try {
 +            for (i in settings.indices) {
-+                if (settings[i].int != GBA_NETWORK_DEVICE) continue
++                if (settings[i].int != device) continue
 +                if (sb.isNotEmpty()) sb.append(',')
 +                sb.append(i + 1)
 +            }
@@ -4304,8 +4311,11 @@ index 0000000..ca21441
 +        return if (m.isNullOrBlank()) "Dolphin" else m
 +    }
 +
++    @Volatile
++    private var eports = ""
++
 +    private fun beacon(ports: String): ByteArray =
-+        "DOLPHIN-DUO-GBA 1\nname=${deviceName()}\nports=$ports\n".toByteArray()
++        "DOLPHIN-DUO-GBA 1\nname=${deviceName()}\nports=$ports\neports=$eports\nscreen=$SCREEN_PORT\n".toByteArray()
 +
 +    /** Every address of this device's networks (a network wider than /22: the /24 around this device). */
 +    private fun sweepTargets(): List<InetAddress> {
@@ -4380,10 +4390,11 @@ index 0000000..ca21441
 +            val now = System.currentTimeMillis()
 +            if (now - lastPorts >= 1000) {
 +                ports = ports()
++                eports = emulatedPorts()
 +                lastPorts = now
 +            }
 +            val searching = now < searchUntil
-+            val active = ports.isNotEmpty() || searching
++            val active = ports.isNotEmpty() || eports.isNotEmpty() || searching
 +            try {
 +                val p = DatagramPacket(buf, buf.size)
 +                s.receive(p)
@@ -4481,7 +4492,7 @@ index c52964f..edade11 100644
  
      override val setting: AbstractSetting? = null
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
-index 0075d90..201dc35 100644
+index 0075d90..6aa4413 100644
 --- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
 @@ -7,9 +7,12 @@ import android.content.pm.PackageManager
@@ -4580,6 +4591,22 @@ index 0075d90..201dc35 100644
              6, 8, 9, 10, 11 -> {
                  // Emulated
                  val gcPad = EmulatedController.getGcPad(gcPadNumber)
+@@ -2729,6 +2797,15 @@ class SettingsFragmentPresenter(
+                 )
+             }
+             GbaLinkSettings.SIDEVICE_GC_GBA_EMULATED -> {
++                // Dolphin Duo: this GBA can be shown and played on GBA Duo on another device
++                sl.add(HeaderSetting(context, R.string.gcpad_gba_remote_header, 0))
++                sl.add(
++                    RunRunnable(
++                        context.getString(R.string.gcpad_gba_network_search),
++                        duoGbaNetworkDescription(),
++                        true
++                    ) { duoGbaNetworkSearch() }
++                )
+                 addGbaPadSubSettings(sl, gcPadNumber)
+             }
+         }
 diff --git a/Source/Android/app/src/main/res/values/arrays.xml b/Source/Android/app/src/main/res/values/arrays.xml
 index 8ae490d..a3bc387 100644
 --- a/Source/Android/app/src/main/res/values/arrays.xml
@@ -4601,22 +4628,23 @@ index 8ae490d..a3bc387 100644
  
      <string-array name="gbaLinkScaleModeEntries">
 diff --git a/Source/Android/app/src/main/res/values/strings.xml b/Source/Android/app/src/main/res/values/strings.xml
-index 3857a56..9c639f2 100644
+index 3857a56..4d97d3e 100644
 --- a/Source/Android/app/src/main/res/values/strings.xml
 +++ b/Source/Android/app/src/main/res/values/strings.xml
-@@ -887,6 +887,17 @@ It can efficiently compress both junk data and encrypted Wii data.
+@@ -887,6 +887,18 @@ It can efficiently compress both junk data and encrypted Wii data.
      <string name="gcpad_am_baseboard">Triforce Baseboard</string>
      <string name="gcpad_gc_adapter">GameCube Adapter</string>
      <string name="gcpad_emulated_gba">Emulated GBA</string>
 +    <string name="gcpad_gba_network">GBA (network: GBA Duo)</string>
 +    <string name="gcpad_gba_network_header">GBA on another device</string>
++    <string name="gcpad_gba_remote_header">Or play this GBA on GBA Duo on another device</string>
 +    <string name="gcpad_gba_network_search">Find GBA Duo</string>
 +    <string name="gcpad_gba_network_this_device">This Dolphin: %1$s</string>
 +    <string name="gcpad_gba_network_no_network">no network</string>
 +    <string name="gcpad_gba_network_off">Not visible to GBA Duo yet. Tap to make this Dolphin visible and search the whole network for 30 s (it also becomes visible when a GameCube game starts).</string>
 +    <string name="gcpad_gba_network_none">GBA Duo: none heard yet. Tap to search the whole network for 30 s.</string>
 +    <string name="gcpad_gba_network_heard">GBA Duo heard: %1$s</string>
-+    <string name="gcpad_gba_network_how">In GBA Duo: Settings, Controls, Dolphin link (press A there to search too). The cable goes in once the GameCube game runs. Both devices on the same Wi-Fi, or one on the other\'s hotspot.</string>
++    <string name="gcpad_gba_network_how">In GBA Duo: Settings, Controls, Dolphin link (press A there to search too), then GBA inside Dolphin for this port type, or a game for GBA (network). Both devices on the same Wi-Fi, or one on the other\'s hotspot.</string>
 +    <string name="gcpad_gba_network_searching">Searching the whole network… %1$d s</string>
 +    <string name="gcpad_gba_network_search_done">Search done. If GBA Duo is still missing, check both devices show the same network (the first three numbers of the address), and that the router\'s guest network or AP isolation is off.</string>
  
@@ -4826,4 +4854,484 @@ index 94992df..d01982e 100644
 +
          // Set these options now so that the SurfaceView the game renders into is the right size.
          enableFullscreenImmersive()
+ 
+diff --git a/Source/Android/jni/CMakeLists.txt b/Source/Android/jni/CMakeLists.txt
+index b30a9ad..3d0e81c 100644
+--- a/Source/Android/jni/CMakeLists.txt
++++ b/Source/Android/jni/CMakeLists.txt
+@@ -12,6 +12,8 @@ add_library(main SHARED
+   Config/PostProcessing.cpp
+   GBA/AndroidGBAHost.cpp
+   GBA/AndroidGBAHost.h
++  GBA/GbaRemoteServer.cpp
++  GBA/GbaRemoteServer.h
+   GameList/GameFile.cpp
+   GameList/GameFile.h
+   GameList/GameFileCache.cpp
+@@ -52,6 +54,7 @@ PRIVATE
+   core
+   inputcommon
+   uicommon
++  ZLIB::ZLIB
+ )
+ 
+ target_link_libraries(main
+diff --git a/Source/Android/jni/GBA/AndroidGBAHost.cpp b/Source/Android/jni/GBA/AndroidGBAHost.cpp
+index 1a83560..dd42d58 100644
+--- a/Source/Android/jni/GBA/AndroidGBAHost.cpp
++++ b/Source/Android/jni/GBA/AndroidGBAHost.cpp
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
+ #include "jni/GBA/AndroidGBAHost.h"
++#include "jni/GBA/GbaRemoteServer.h"
+ 
+ #include <atomic>
+ #include <memory>
+@@ -46,6 +47,7 @@ public:
+   {
+     if (const std::shared_ptr<HW::GBA::Core> core_ptr = m_core.lock())
+       m_device_number = core_ptr->GetCoreInfo().device_number;
++    GbaRemoteServer::Register(m_device_number);  // (Dolphin Duo: GBA Duo can show it)
+     GameChanged();
+   }
+ 
+@@ -53,6 +55,7 @@ public:
+   {
+     if (m_device_number < 0)
+       return;
++    GbaRemoteServer::Unregister(m_device_number);
+ 
+     JNIEnv* env = IDCache::GetEnvForThread();
+     env->CallStaticVoidMethod(IDCache::GetGbaHostBridgeClass(),
+@@ -92,6 +95,8 @@ public:
+       return;
+ 
+     const HW::GBA::CoreInfo info = core->GetCoreInfo();
++    GbaRemoteServer::Frame(static_cast<int>(info.device_number), info.width, info.height,
++                           video_buffer);
+     if (s_visible_device.load(std::memory_order_relaxed) != static_cast<int>(info.device_number))
+       return;
+ 
+diff --git a/Source/Android/jni/GBA/GbaRemoteServer.cpp b/Source/Android/jni/GBA/GbaRemoteServer.cpp
+new file mode 100644
+index 0000000..1f4327b
+--- /dev/null
++++ b/Source/Android/jni/GBA/GbaRemoteServer.cpp
+@@ -0,0 +1,345 @@
++// Copyright 2026 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++// Dolphin Duo: GBA Duo on another device shows an emulated GBA (port type "GBA (Integrated)") and
++// plays it: the GBA runs here, beside the GameCube, as on a PC, so the cable needs no network; only
++// its picture goes out and the buttons come back, which a network's delay only makes late.
++//
++// TCP 54973. GBA Duo sends a line block:
++//   GBA-DUO-SCREEN 1 / name=<device> / port=<GameCube port 1-4, or 0: the first free one> / (empty line)
++// Dolphin answers 'H' and the port (1 byte), or 'N' (none free) and closes. Then:
++//   Dolphin -> GBA Duo: 'F', u16 width, u16 height, u32 size, then size bytes: zlib of width*height
++//                       u16 pixels, BGR555 little-endian (the GBA's own colours); when the picture
++//                       changes, and once a second
++//   GBA Duo -> Dolphin: 'K', u16 keys (GBA key bits), when they change and every 100 ms or so;
++//                       no keys for 3 s, or the connection closed: the GBA's own controls again.
++// All integers little-endian.
++
++#include "jni/GBA/GbaRemoteServer.h"
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <cstring>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++#include <android/log.h>
++#include <arpa/inet.h>
++#include <fcntl.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <poll.h>
++#include <sys/socket.h>
++#include <unistd.h>
++#include <zlib.h>
++
++#include "Core/HW/GBARemote.h"
++
++namespace GbaRemoteServer
++{
++namespace
++{
++constexpr const char* TAG = "GbaRemoteServer";
++
++struct Client
++{
++  int fd = -1;
++  int device = -1;  // 0-3 once it holds a GBA
++  bool hello = false;
++  std::string name;
++  std::string in;
++  std::vector<u16> frame;  // the newest picture, not sent yet
++  u32 w = 0, h = 0;
++  bool dirty = false;
++  std::vector<u16> sent;  // the last one sent
++  std::chrono::steady_clock::time_point lastSent{}, lastKeys{};
++};
++
++std::mutex s_lock;
++std::array<bool, 4> s_registered{};
++std::vector<Client> s_clients;
++std::thread s_thread;
++bool s_running = false;
++int s_wake[2] = {-1, -1};
++
++void Wake()
++{
++  if (s_wake[1] >= 0)
++  {
++    const char c = 1;
++    (void)!write(s_wake[1], &c, 1);
++  }
++}
++
++bool SendAll(int fd, const void* data, size_t len)
++{
++  const char* p = static_cast<const char*>(data);
++  while (len)
++  {
++    const ssize_t n = send(fd, p, len, MSG_NOSIGNAL);
++    if (n <= 0)
++      return false;
++    p += n;
++    len -= static_cast<size_t>(n);
++  }
++  return true;
++}
++
++void Drop(Client& c, const char* why)
++{
++  if (c.device >= 0)
++  {
++    GBARemote::s_keys[c.device].store(-1, std::memory_order_relaxed);
++    __android_log_print(ANDROID_LOG_INFO, TAG, "GBA Duo %s let go of GBA%d (%s)", c.name.c_str(),
++                        c.device + 1, why);
++  }
++  if (c.fd >= 0)
++    close(c.fd);
++  c.fd = -1;
++  c.device = -1;
++}
++
++// a client's line block: its name and the port it asks for
++void Hello(Client& c)
++{
++  int want = 0;
++  size_t at = 0;
++  while (at < c.in.size())
++  {
++    size_t end = c.in.find('\n', at);
++    if (end == std::string::npos)
++      break;
++    std::string line = c.in.substr(at, end - at);
++    if (line.rfind("name=", 0) == 0)
++      c.name = line.substr(5);
++    else if (line.rfind("port=", 0) == 0)
++      want = std::atoi(line.c_str() + 5);
++    at = end + 1;
++  }
++  c.in.clear();
++  c.hello = true;
++  int dev = -1;
++  for (int d = 0; d < 4 && dev < 0; ++d)
++  {
++    if (!s_registered[d] || (want >= 1 && want <= 4 && d != want - 1))
++      continue;
++    bool taken = false;
++    for (const Client& o : s_clients)
++      taken |= o.fd >= 0 && &o != &c && o.device == d;
++    if (!taken)
++      dev = d;
++  }
++  if (dev < 0)
++  {
++    SendAll(c.fd, "N", 1);
++    Drop(c, "no emulated GBA free");
++    return;
++  }
++  c.device = dev;
++  c.lastKeys = std::chrono::steady_clock::now();
++  const u8 reply[2] = {'H', static_cast<u8>(dev + 1)};
++  SendAll(c.fd, reply, 2);
++  __android_log_print(ANDROID_LOG_INFO, TAG, "GBA Duo %s holds GBA%d", c.name.c_str(), dev + 1);
++}
++
++void Read(Client& c)
++{
++  char buf[512];
++  const ssize_t n = recv(c.fd, buf, sizeof(buf), MSG_DONTWAIT);
++  if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
++  {
++    Drop(c, "closed");
++    return;
++  }
++  if (n < 0)
++    return;
++  c.in.append(buf, static_cast<size_t>(n));
++  if (!c.hello)
++  {
++    if (c.in.size() > 4096)
++      Drop(c, "no hello");
++    else if (c.in.find("\n\n") != std::string::npos)
++      Hello(c);
++    return;
++  }
++  size_t at = 0;
++  while (c.in.size() - at >= 3)
++  {
++    if (c.in[at] != 'K')
++    {
++      Drop(c, "bad message");
++      return;
++    }
++    const u16 keys = static_cast<u8>(c.in[at + 1]) | (static_cast<u8>(c.in[at + 2]) << 8);
++    if (c.device >= 0)
++      GBARemote::s_keys[c.device].store(keys & 0x3ff, std::memory_order_relaxed);
++    c.lastKeys = std::chrono::steady_clock::now();
++    at += 3;
++  }
++  c.in.erase(0, at);
++}
++
++void SendFrame(Client& c)
++{
++  const auto now = std::chrono::steady_clock::now();
++  if (!c.dirty)
++    return;
++  if (c.frame == c.sent && now - c.lastSent < std::chrono::seconds(1))
++  {
++    c.dirty = false;
++    return;
++  }
++  const uLong raw = static_cast<uLong>(c.frame.size() * 2);
++  uLongf zlen = compressBound(raw);
++  std::vector<u8> out(11 + zlen);
++  if (compress2(out.data() + 11, &zlen, reinterpret_cast<const Bytef*>(c.frame.data()), raw, 1) !=
++      Z_OK)
++    return;
++  out[0] = 'F';
++  out[1] = c.w & 255, out[2] = c.w >> 8, out[3] = c.h & 255, out[4] = c.h >> 8;
++  for (int i = 0; i < 4; ++i)
++    out[5 + i] = static_cast<u8>(zlen >> (8 * i));
++  // (the size is u32: bytes 5-8; bytes 9-10 are none, kept 0 so the header is 9 bytes)
++  std::memmove(out.data() + 9, out.data() + 11, zlen);
++  c.sent = c.frame;
++  c.dirty = false;
++  c.lastSent = now;
++  if (!SendAll(c.fd, out.data(), 9 + zlen))
++    Drop(c, "send failed");
++}
++
++void Run()
++{
++  const int ls = socket(AF_INET, SOCK_STREAM, 0);
++  const int one = 1;
++  setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
++  sockaddr_in a{};
++  a.sin_family = AF_INET;
++  a.sin_port = htons(PORT);
++  a.sin_addr.s_addr = htonl(INADDR_ANY);
++  if (ls < 0 || bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0 || listen(ls, 4) != 0)
++  {
++    __android_log_print(ANDROID_LOG_ERROR, TAG, "can't listen on TCP %d", PORT);
++    if (ls >= 0)
++      close(ls);
++    return;
++  }
++  __android_log_print(ANDROID_LOG_INFO, TAG, "GBA screens on TCP %d", PORT);
++  while (true)
++  {
++    std::vector<pollfd> fds;
++    {
++      std::lock_guard lk(s_lock);
++      if (!s_running)
++        break;
++      fds.push_back({ls, POLLIN, 0});
++      fds.push_back({s_wake[0], POLLIN, 0});
++      for (const Client& c : s_clients)
++        fds.push_back({c.fd, POLLIN, 0});
++    }
++    poll(fds.data(), fds.size(), 100);
++    if (fds[1].revents & POLLIN)
++    {
++      char b[64];
++      (void)!read(s_wake[0], b, sizeof(b));
++    }
++    std::lock_guard lk(s_lock);
++    if (fds[0].revents & POLLIN)
++    {
++      const int fd = accept(ls, nullptr, nullptr);
++      if (fd >= 0)
++      {
++        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
++        timeval tv{0, 300000};
++        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
++        Client c;
++        c.fd = fd;
++        s_clients.push_back(std::move(c));
++      }
++    }
++    for (size_t i = 0; i < s_clients.size(); ++i)
++    {
++      Client& c = s_clients[i];
++      if (c.fd < 0)
++        continue;
++      for (size_t k = 2; k < fds.size(); ++k)
++        if (fds[k].fd == c.fd && (fds[k].revents & (POLLIN | POLLHUP | POLLERR)))
++          Read(c);
++      if (c.fd >= 0 && c.device >= 0 && !s_registered[c.device])
++        Drop(c, "the GBA stopped");
++      if (c.fd >= 0 && c.device >= 0 &&
++          std::chrono::steady_clock::now() - c.lastKeys > std::chrono::seconds(3))
++        Drop(c, "no keys for 3 s");
++      if (c.fd >= 0 && c.device >= 0)
++        SendFrame(c);
++    }
++    s_clients.erase(std::remove_if(s_clients.begin(), s_clients.end(),
++                                   [](const Client& c) { return c.fd < 0; }),
++                    s_clients.end());
++  }
++  close(ls);
++}
++}  // namespace
++
++void Register(int device_number)
++{
++  if (device_number < 0 || device_number >= 4)
++    return;
++  std::lock_guard lk(s_lock);
++  s_registered[device_number] = true;
++  if (!s_running)
++  {
++    if (s_wake[0] < 0 && pipe(s_wake) == 0)
++    {
++      fcntl(s_wake[0], F_SETFL, O_NONBLOCK);
++      fcntl(s_wake[1], F_SETFL, O_NONBLOCK);
++    }
++    s_running = true;
++    if (s_thread.joinable())
++      s_thread.detach();
++    s_thread = std::thread(Run);
++    s_thread.detach();
++  }
++}
++
++void Unregister(int device_number)
++{
++  if (device_number < 0 || device_number >= 4)
++    return;
++  std::lock_guard lk(s_lock);
++  s_registered[device_number] = false;
++  GBARemote::s_keys[device_number].store(-1, std::memory_order_relaxed);
++  // (the thread drops its client; it keeps listening for the next game)
++}
++
++void Frame(int device_number, u32 width, u32 height, std::span<const u32> pixels)
++{
++  if (device_number < 0 || device_number >= 4 || width > 256 || height > 256)
++    return;
++  const size_t n = static_cast<size_t>(width) * height;
++  if (pixels.size() < n)
++    return;
++  std::lock_guard lk(s_lock);
++  for (Client& c : s_clients)
++  {
++    if (c.fd < 0 || c.device != device_number)
++      continue;
++    c.frame.resize(n);
++    for (size_t i = 0; i < n; ++i)
++    {
++      const u32 p = pixels[i];  // (mGBA's: red in the low byte)
++      c.frame[i] = static_cast<u16>(((p & 0xff) >> 3) | (((p >> 8) & 0xff) >> 3) << 5 |
++                                    (((p >> 16) & 0xff) >> 3) << 10);
++    }
++    c.w = width;
++    c.h = height;
++    c.dirty = true;
++    Wake();
++  }
++}
++}  // namespace GbaRemoteServer
+diff --git a/Source/Android/jni/GBA/GbaRemoteServer.h b/Source/Android/jni/GBA/GbaRemoteServer.h
+new file mode 100644
+index 0000000..80ed8a3
+--- /dev/null
++++ b/Source/Android/jni/GBA/GbaRemoteServer.h
+@@ -0,0 +1,18 @@
++// Copyright 2026 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++#pragma once
++
++#include <span>
++
++#include "Common/CommonTypes.h"
++
++// Dolphin Duo: an emulated GBA's screen on GBA Duo on another device, and GBA Duo's buttons back
++// (GBA-NETWORK.md, "GBA inside Dolphin"). TCP 54973.
++namespace GbaRemoteServer
++{
++constexpr u16 PORT = 54973;
++void Register(int device_number);    // an emulated GBA started (GBA Duo can take it)
++void Unregister(int device_number);  // and stopped
++void Frame(int device_number, u32 width, u32 height, std::span<const u32> pixels);
++}  // namespace GbaRemoteServer
+diff --git a/Source/Core/Core/HW/GBARemote.h b/Source/Core/Core/HW/GBARemote.h
+new file mode 100644
+index 0000000..0dfd6af
+--- /dev/null
++++ b/Source/Core/Core/HW/GBARemote.h
+@@ -0,0 +1,14 @@
++// Copyright 2026 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++#pragma once
++
++#include <atomic>
++
++// Dolphin Duo: an emulated GBA (port type "GBA (Integrated)") shown on GBA Duo on another device
++// (Source/Android/jni/GBA/GbaRemoteServer.cpp). While GBA Duo holds a GBA, its buttons stand in
++// for the GBA's own: the GBA key bits (GBAPad's GBA_BUTTON_*), or -1 for none.
++namespace GBARemote
++{
++inline std::atomic<int> s_keys[4] = {-1, -1, -1, -1};
++}
+diff --git a/Source/Core/Core/HW/SI/SI_DeviceGBAEmu.cpp b/Source/Core/Core/HW/SI/SI_DeviceGBAEmu.cpp
+index a7c342e..a6c77e4 100644
+--- a/Source/Core/Core/HW/SI/SI_DeviceGBAEmu.cpp
++++ b/Source/Core/Core/HW/SI/SI_DeviceGBAEmu.cpp
+@@ -13,6 +13,7 @@
+ #include "Core/Core.h"
+ #include "Core/CoreTiming.h"
+ #include "Core/HW/GBACore.h"
++#include "Core/HW/GBARemote.h"
+ #include "Core/HW/GBAPad.h"
+ #include "Core/HW/GBAPadEmu.h"
+ #include "Core/HW/SI/SI.h"
+@@ -129,6 +130,14 @@ DataResponse CSIDevice_GBAEmu::GetData(u32& hi, u32& low)
+   SerialInterface::CSIDevice_GCController::HandleMoviePadStatus(m_system.GetMovie(),
+                                                                 m_device_number, &pad_status);
+ 
++  // Dolphin Duo: GBA Duo on another device holding this GBA: its buttons (GBARemote.h)
++  if (m_device_number >= 0 && m_device_number < 4)
++  {
++    const int remote = GBARemote::s_keys[m_device_number].load(std::memory_order_relaxed);
++    if (remote >= 0)
++      pad_status.button = static_cast<u16>(remote) | (pad_status.button & ~GBAPad::GBA_ALL_BUTTONS);
++  }
++
+   // Note: The misused GCPadStatus contains GBA button values.
+   m_keys = pad_status.button & GBAPad::GBA_ALL_BUTTONS;
  
