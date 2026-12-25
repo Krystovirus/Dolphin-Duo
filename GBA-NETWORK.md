@@ -42,5 +42,10 @@ inside Dolphin**). `jni/GBA/GbaRemoteServer.cpp`, TCP 54973:
   that GBA's own controls (`Core/HW/GBARemote.h`, read by `SI_DeviceGBAEmu`). No keys for
   3 s, or the connection closed: its own controls again.
 
+- Dolphin sends `A`, u32 sample rate, u16 frames, then the samples (s16 stereo): the GBA's
+  sound as it's made. While GBA Duo holds a GBA, Dolphin's mixer doesn't play it
+  (`GBARemote::s_held`, `s_audio_sink`, read in GBACore's ReadAudioBufferIntoMixer); more than
+  a quarter of a second behind, the oldest goes.
+
 The beacon also gives `eports=` (the ports set to GBA (Integrated)) and `screen=54973`; the
-port page has Find GBA Duo too. The GBA's sound stays on this device for now.
+port page has Find GBA Duo too.
