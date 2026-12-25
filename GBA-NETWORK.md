@@ -3,16 +3,22 @@
 A GameCube port can be a GBA on another device: **GBA (network: GBA Duo)**.
 Dolphin's own GBA (TCP) device (TCP 54970 data, 49420 clock) is the cable; this
 build adds it to Android's port list and lets GBA Duo find this Dolphin on the
-local network by itself: while a port is set to it, Dolphin answers GBA Duo's
-query (UDP 54971) and broadcasts a beacon every 2 s (UDP 54972) with the
-device's name, the ports set to it and how many have no GBA yet. The protocol
-is in GBA Duo's docs/DOLPHIN-LINK.md.
+local network by itself. `GbaNetDiscovery.kt` runs while the app is open (not
+only in a game): while a port is set to GBA (network), it answers GBA Duo's
+query (UDP 54971) and sends a beacon every 2 s to UDP 54972 (name, ports), by
+broadcast and straight to every GBA Duo it heard. The port's page has
+**Find GBA Duo**: for 30 s the beacon also goes to every address of the
+device's networks, for routers and phones that drop broadcasts; the page lists
+this device's addresses and the GBA Duo heard. The protocol is in GBA Duo's
+docs/DOLPHIN-LINK.md. (Desktop Linux keeps the older beacon in SI_DeviceGBA.cpp,
+during a game only.)
 
 ## Русский
 
 1. Settings → GameCube Input → GameCube Controller N → **GBA (network: GBA Duo)**.
-2. Запусти игру GameCube.
-3. На втором устройстве в GBA Duo: меню паузы → Управление → **Связь с Dolphin**, выбери это устройство. Оба устройства в одной Wi-Fi (или одно на точке доступа другого).
+2. На странице порта нажми **Find GBA Duo**: 30 с поиска по всей сети, там же адрес этого устройства и найденные GBA Duo.
+3. На втором устройстве в GBA Duo: Настройки → Управление → **Связь с Dolphin** (A — тоже поиск по всей сети), выбери это устройство. Можно до запуска игры: кабель подключится, когда игра GameCube запустится.
+4. Оба устройства в одной Wi-Fi (или одно на точке доступа другого); гостевая сеть и «изоляция клиентов» в роутере мешают.
 
 Отдельное приложение (`io.github.krystovirus.dolphinduo.gbanet`, «Dolphin Duo GBA Net») с временной подписью: ставится рядом с Duo и Duo Culling. Папку игр и BIOS надо выбрать заново.
 

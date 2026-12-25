@@ -4112,26 +4112,428 @@ new file mode 100644
 +    <string name="duo_wide">Duo Wide — расширенный обзор (экспериментальная)</string>
 +    <string name="duo_wide_description">Расширяет обзор в 3D по размеру окна. Временно заменяет настройки пропорций и обрезки. Widescreen Hack уже включён в режим. По краям могут исчезать объекты, а меню могут растягиваться. Отключите при использовании кодов 16:9.</string>
 +</resources>
-diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
---- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
-+++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
-@@ -2678,10 +2678,35 @@ class SettingsFragmentPresenter(
+diff --git a/Source/Android/app/src/main/AndroidManifest.xml b/Source/Android/app/src/main/AndroidManifest.xml
+index 5ff6ff0..abffdd6 100644
+--- a/Source/Android/app/src/main/AndroidManifest.xml
++++ b/Source/Android/app/src/main/AndroidManifest.xml
+@@ -26,6 +26,8 @@
+     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+     <uses-permission android:name="android.permission.INTERNET"/>
++    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
++    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
+     <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA"/>
+     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA"/>
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/DolphinApplication.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/DolphinApplication.kt
+index 6b7596f..0de2fc8 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/DolphinApplication.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/DolphinApplication.kt
+@@ -6,6 +6,7 @@ import android.app.Activity
+ import android.app.Application
+ import android.content.Context
+ import android.hardware.usb.UsbManager
++import org.dolphinemu.dolphinemu.features.dualscreen.GbaNetDiscovery
+ import org.dolphinemu.dolphinemu.utils.ActivityTracker
+ import org.dolphinemu.dolphinemu.utils.DirectoryInitialization
+ import org.dolphinemu.dolphinemu.utils.GCAdapter
+@@ -27,6 +28,9 @@ class DolphinApplication : Application() {
+         if (DirectoryInitialization.shouldStart(applicationContext)) {
+             DirectoryInitialization.start(applicationContext)
          }
++
++        // Dolphin Duo: GBA Duo can find this Dolphin while the app is open, not only in a game
++        GbaNetDiscovery.start(applicationContext)
      }
  
-+    /** Dolphin Duo: this device's addresses on the local network, for the GBA (network) port */
-+    private fun duoLocalAddresses(): String {
-+        val found = ArrayList<String>()
+     companion object {
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt
+new file mode 100644
+index 0000000..b3ad168
+--- /dev/null
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt
+@@ -0,0 +1,252 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++package org.dolphinemu.dolphinemu.features.dualscreen
++
++import android.content.Context
++import android.net.wifi.WifiManager
++import android.os.Build
++import android.util.Log
++import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
++import java.net.DatagramPacket
++import java.net.DatagramSocket
++import java.net.Inet4Address
++import java.net.InetAddress
++import java.net.InetSocketAddress
++import java.net.NetworkInterface
++import java.net.SocketTimeoutException
++import java.util.Collections
++import java.util.concurrent.ConcurrentHashMap
++
++/**
++ * Dolphin Duo: GBA Duo finds this Dolphin on the local network (GBA Duo's docs/DOLPHIN-LINK.md).
++ *
++ * It runs for as long as the app is open, not only during a game, so GBA Duo can pick this Dolphin
++ * before the GameCube game starts (the cable itself, Dolphin's GBA (TCP) device, goes in once it runs).
++ * While a GameCube port is set to "GBA (network)", or while [search] runs, it answers GBA Duo's
++ * query ("GBA-DUO-QUERY 1", UDP 54971) and sends its beacon to UDP 54972 every 2 s:
++ *   DOLPHIN-DUO-GBA 1 / name=<device> / ports=<the GameCube ports set to it>
++ * by broadcast, and straight to every GBA Duo heard. [search] also sends it to every address of
++ * this device's networks for 30 s, for routers and phones that drop broadcasts.
++ */
++object GbaNetDiscovery {
++    private const val TAG = "GbaNetDiscovery"
++    const val QUERY_PORT = 54971
++    const val BEACON_PORT = 54972
++    private const val GBA_NETWORK_DEVICE = 5 // SIDEVICE_GC_GBA
++    private const val PEER_TTL_MS = 8000L
++    private const val SEARCH_MS = 30000L
++
++    class Peer(val name: String, val ip: String, @Volatile var seen: Long)
++
++    private val peers = ConcurrentHashMap<String, Peer>()
++
++    @Volatile
++    private var searchUntil = 0L
++    private var thread: Thread? = null
++    private var multicastLock: WifiManager.MulticastLock? = null
++
++    @JvmStatic
++    fun start(context: Context) {
++        synchronized(this) {
++            if (thread?.isAlive == true) return
++            try {
++                val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager?
++                multicastLock = wifi?.createMulticastLock("dolphin-duo-gba-network")?.apply {
++                    setReferenceCounted(false)
++                    acquire()
++                }
++            } catch (e: RuntimeException) {
++                Log.w(TAG, "no multicast lock ($e): broadcasts from GBA Duo may not arrive, searching still works")
++            }
++            thread = Thread({ run() }, "gba-duo-discovery").apply {
++                isDaemon = true
++                start()
++            }
++        }
++    }
++
++    /** Look for GBA Duo across this device's networks for 30 s (the port page's "Find GBA Duo"). */
++    @JvmStatic
++    fun search(context: Context) {
++        start(context)
++        searchUntil = System.currentTimeMillis() + SEARCH_MS
++    }
++
++    @JvmStatic
++    fun searchSecondsLeft(): Int {
++        val left = searchUntil - System.currentTimeMillis()
++        return if (left > 0) ((left + 999) / 1000).toInt() else 0
++    }
++
++    /** The GBA Duo devices heard in the last few seconds. */
++    @JvmStatic
++    fun peers(): List<Peer> {
++        val now = System.currentTimeMillis()
++        return peers.values.filter { now - it.seen < PEER_TTL_MS }.sortedBy { it.name }
++    }
++
++    /** This device's IPv4 addresses on its networks, for the port's page. */
++    @JvmStatic
++    fun localAddresses(): List<String> = interfaces().map { it.first.hostAddress ?: "" }.filter { it.isNotEmpty() }
++
++    private fun interfaces(): List<Pair<Inet4Address, Int>> {
++        val out = ArrayList<Pair<Inet4Address, Int>>()
 +        try {
-+            for (nif in java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
++            for (nif in Collections.list(NetworkInterface.getNetworkInterfaces())) {
 +                if (!nif.isUp || nif.isLoopback) continue
-+                for (a in java.util.Collections.list(nif.inetAddresses)) {
-+                    if (a is java.net.Inet4Address) found.add(a.hostAddress ?: continue)
++                for (ia in nif.interfaceAddresses) {
++                    val a = ia.address
++                    if (a is Inet4Address) out.add(Pair(a, ia.networkPrefixLength.toInt()))
 +                }
 +            }
 +        } catch (e: Exception) {
 +        }
-+        return if (found.isEmpty()) "-" else found.joinToString(", ")
++        return out
++    }
++
++    private fun ports(): String {
++        val settings = arrayOf(
++            IntSetting.MAIN_SI_DEVICE_0, IntSetting.MAIN_SI_DEVICE_1,
++            IntSetting.MAIN_SI_DEVICE_2, IntSetting.MAIN_SI_DEVICE_3
++        )
++        val sb = StringBuilder()
++        try {
++            for (i in settings.indices) {
++                if (settings[i].int != GBA_NETWORK_DEVICE) continue
++                if (sb.isNotEmpty()) sb.append(',')
++                sb.append(i + 1)
++            }
++        } catch (e: Throwable) {
++            // (settings not loaded yet)
++        }
++        return sb.toString()
++    }
++
++    private fun deviceName(): String {
++        val m = Build.MODEL
++        return if (m.isNullOrBlank()) "Dolphin" else m
++    }
++
++    private fun beacon(ports: String): ByteArray =
++        "DOLPHIN-DUO-GBA 1\nname=${deviceName()}\nports=$ports\n".toByteArray()
++
++    /** Every address of this device's networks (a network wider than /22: the /24 around this device). */
++    private fun sweepTargets(): List<InetAddress> {
++        val out = LinkedHashSet<InetAddress>()
++        for ((a, prefixIn) in interfaces()) {
++            val b = a.address
++            val me = ((b[0].toInt() and 255) shl 24) or ((b[1].toInt() and 255) shl 16) or
++                    ((b[2].toInt() and 255) shl 8) or (b[3].toInt() and 255)
++            val prefix = if (prefixIn in 22..30) prefixIn else 24
++            val mask = (-1 shl (32 - prefix))
++            val net = me and mask
++            val last = net or mask.inv()
++            var h = net + 1
++            while (h < last && out.size < 2048) {
++                if (h != me) {
++                    out.add(
++                        InetAddress.getByAddress(
++                            byteArrayOf((h ushr 24).toByte(), (h ushr 16).toByte(), (h ushr 8).toByte(), h.toByte())
++                        )
++                    )
++                }
++                ++h
++            }
++        }
++        return out.toList()
++    }
++
++    private fun broadcasts(): List<InetAddress> {
++        val out = ArrayList<InetAddress>()
++        out.add(InetAddress.getByName("255.255.255.255"))
++        try {
++            for (nif in Collections.list(NetworkInterface.getNetworkInterfaces())) {
++                if (!nif.isUp || nif.isLoopback) continue
++                for (ia in nif.interfaceAddresses) {
++                    ia.broadcast?.let { out.add(it) }
++                }
++            }
++        } catch (e: Exception) {
++        }
++        return out
++    }
++
++    private fun send(s: DatagramSocket, msg: ByteArray, to: InetAddress, port: Int) {
++        try {
++            s.send(DatagramPacket(msg, msg.size, to, port))
++        } catch (e: Exception) {
++            // (no route there, or the network went away)
++        }
++    }
++
++    private fun run() {
++        val s: DatagramSocket
++        try {
++            s = DatagramSocket(null)
++            s.reuseAddress = true
++            s.broadcast = true
++            s.bind(InetSocketAddress(QUERY_PORT))
++            s.soTimeout = 100
++        } catch (e: Exception) {
++            Log.e(TAG, "can't listen for GBA Duo on UDP $QUERY_PORT: $e")
++            return
++        }
++        Log.i(TAG, "listening for GBA Duo on UDP $QUERY_PORT")
++        val buf = ByteArray(512)
++        var lastBeacon = 0L
++        var lastPorts = 0L
++        var ports = ""
++        var sweep: List<InetAddress> = emptyList()
++        var sweepAt = 0
++        var nextRound = 0L
++        while (true) {
++            val now = System.currentTimeMillis()
++            if (now - lastPorts >= 1000) {
++                ports = ports()
++                lastPorts = now
++            }
++            val searching = now < searchUntil
++            val active = ports.isNotEmpty() || searching
++            try {
++                val p = DatagramPacket(buf, buf.size)
++                s.receive(p)
++                val text = String(p.data, 0, p.length)
++                if (text.startsWith("GBA-DUO-QUERY 1")) {
++                    val ip = p.address.hostAddress ?: ""
++                    val name = text.lineSequence().firstOrNull { it.startsWith("name=") }?.substring(5)
++                        ?.takeIf { it.isNotBlank() } ?: ip
++                    val old = peers[ip]
++                    if (old == null) Log.i(TAG, "GBA Duo $name at $ip")
++                    if (old != null && old.name == name) old.seen = now else peers[ip] = Peer(name, ip, now)
++                    if (active) send(s, beacon(ports), p.address, p.port)
++                }
++            } catch (e: SocketTimeoutException) {
++            } catch (e: Exception) {
++                Log.w(TAG, "receive: $e")
++                Thread.sleep(500)
++            }
++            if (!active) continue
++            val msg = beacon(ports)
++            if (now - lastBeacon >= 2000) {
++                lastBeacon = now
++                for (b in broadcasts()) send(s, msg, b, BEACON_PORT)
++                for (peer in peers()) send(s, msg, InetAddress.getByName(peer.ip), BEACON_PORT)
++            }
++            if (searching) {
++                if (sweepAt >= sweep.size && now >= nextRound) {
++                    sweep = sweepTargets()
++                    sweepAt = 0
++                }
++                var k = 0
++                while (k < 48 && sweepAt < sweep.size) {
++                    send(s, msg, sweep[sweepAt++], BEACON_PORT)
++                    ++k
++                }
++                if (sweepAt >= sweep.size && nextRound <= now) nextRound = now + 2000
++            } else {
++                sweep = emptyList()
++                sweepAt = 0
++            }
++        }
++    }
++}
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/view/RunRunnable.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/view/RunRunnable.kt
+index c52964f..edade11 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/view/RunRunnable.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/view/RunRunnable.kt
+@@ -6,15 +6,40 @@ import android.content.Context
+ import org.dolphinemu.dolphinemu.NativeLibrary
+ import org.dolphinemu.dolphinemu.features.settings.model.AbstractSetting
+ 
+-class RunRunnable(
+-    context: Context,
+-    titleId: Int,
+-    descriptionId: Int,
+-    val alertText: Int,
+-    val toastTextAfterRun: Int,
+-    private val worksDuringEmulation: Boolean,
++class RunRunnable : SettingsItem {
++    val alertText: Int
++    val toastTextAfterRun: Int
++    private val worksDuringEmulation: Boolean
+     val runnable: Runnable
+-) : SettingsItem(context, titleId, descriptionId) {
++
++    constructor(
++        context: Context,
++        titleId: Int,
++        descriptionId: Int,
++        alertText: Int,
++        toastTextAfterRun: Int,
++        worksDuringEmulation: Boolean,
++        runnable: Runnable
++    ) : super(context, titleId, descriptionId) {
++        this.alertText = alertText
++        this.toastTextAfterRun = toastTextAfterRun
++        this.worksDuringEmulation = worksDuringEmulation
++        this.runnable = runnable
++    }
++
++    // Dolphin Duo: a title and description made at run time (the GBA (network) port's page)
++    constructor(
++        title: CharSequence,
++        description: CharSequence,
++        worksDuringEmulation: Boolean,
++        runnable: Runnable
++    ) : super(title, description) {
++        this.alertText = 0
++        this.toastTextAfterRun = 0
++        this.worksDuringEmulation = worksDuringEmulation
++        this.runnable = runnable
++    }
++
+     override val type: Int = TYPE_RUN_RUNNABLE
+ 
+     override val setting: AbstractSetting? = null
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
+index 0075d90..d3a6515 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
+@@ -7,9 +7,12 @@ import android.content.pm.PackageManager
+ import android.net.Uri
+ import android.os.Build
+ import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
+ import android.text.TextUtils
+ import androidx.appcompat.app.AppCompatActivity
+ import androidx.collection.ArraySet
++import com.google.android.material.dialog.MaterialAlertDialogBuilder
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.currentCoroutineContext
+@@ -23,6 +26,7 @@ import org.dolphinemu.dolphinemu.R
+ import org.dolphinemu.dolphinemu.activities.UserDataActivity
+ import org.dolphinemu.dolphinemu.features.dualscreen.ExternalDisplayManager
+ import org.dolphinemu.dolphinemu.features.dualscreen.GbaLinkSettings
++import org.dolphinemu.dolphinemu.features.dualscreen.GbaNetDiscovery
+ import org.dolphinemu.dolphinemu.features.input.model.ControlGroupEnabledSetting
+ import org.dolphinemu.dolphinemu.features.input.model.InputMappingBooleanSetting
+ import org.dolphinemu.dolphinemu.features.input.model.InputMappingDoubleSetting
+@@ -2678,10 +2682,73 @@ class SettingsFragmentPresenter(
+         }
+     }
+ 
++    /** Dolphin Duo: the GBA (network) port's page: this device's addresses, the GBA Duo heard, a search */
++    private fun duoGbaNetworkDescription(): String {
++        val mine = GbaNetDiscovery.localAddresses()
++        val heard = GbaNetDiscovery.peers()
++        val sb = StringBuilder()
++        sb.append(
++            context.getString(
++                R.string.gcpad_gba_network_this_device,
++                if (mine.isEmpty()) context.getString(R.string.gcpad_gba_network_no_network) else mine.joinToString(", ")
++            )
++        )
++        sb.append('\n')
++        if (heard.isEmpty()) {
++            sb.append(context.getString(R.string.gcpad_gba_network_none))
++        } else {
++            sb.append(
++                context.getString(
++                    R.string.gcpad_gba_network_heard,
++                    heard.joinToString(", ") { "${it.name} (${it.ip})" })
++            )
++        }
++        sb.append('\n')
++        sb.append(context.getString(R.string.gcpad_gba_network_how))
++        return sb.toString()
++    }
++
++    private fun duoGbaNetworkSearch() {
++        GbaNetDiscovery.search(context)
++        val dialog = MaterialAlertDialogBuilder(fragmentView.fragmentActivity)
++            .setTitle(R.string.gcpad_gba_network_search)
++            .setMessage(duoGbaNetworkDescription())
++            .setPositiveButton(R.string.ok, null)
++            .create()
++        val handler = Handler(Looper.getMainLooper())
++        val tick = object : Runnable {
++            override fun run() {
++                if (!dialog.isShowing) return
++                val left = GbaNetDiscovery.searchSecondsLeft()
++                val head = if (left > 0) context.getString(R.string.gcpad_gba_network_searching, left)
++                else context.getString(R.string.gcpad_gba_network_search_done)
++                dialog.setMessage(head + "\n\n" + duoGbaNetworkDescription())
++                if (left > 0) handler.postDelayed(this, 500)
++            }
++        }
++        dialog.setOnDismissListener { loadSettingsList() }
++        dialog.show()
++        handler.post(tick)
 +    }
 +
      private fun addGcPadSubSettings(
@@ -4140,18 +4542,23 @@ diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features
          when (gcPadType) {
 +            5 -> {
 +                // Dolphin Duo: a GBA on another device (GBA Duo) over the network
++                GbaNetDiscovery.start(context)
++                sl.add(HeaderSetting(context, R.string.gcpad_gba_network_header, 0))
 +                sl.add(
-+                    HeaderSetting(
-+                        context.getString(R.string.gcpad_gba_network_header),
-+                        context.getString(R.string.gcpad_gba_network_description, duoLocalAddresses())
-+                    )
++                    RunRunnable(
++                        context.getString(R.string.gcpad_gba_network_search),
++                        duoGbaNetworkDescription(),
++                        true
++                    ) { duoGbaNetworkSearch() }
 +                )
++
 +            }
 +
              6, 8, 9, 10, 11 -> {
                  // Emulated
                  val gcPad = EmulatedController.getGcPad(gcPadNumber)
 diff --git a/Source/Android/app/src/main/res/values/arrays.xml b/Source/Android/app/src/main/res/values/arrays.xml
+index 8ae490d..a3bc387 100644
 --- a/Source/Android/app/src/main/res/values/arrays.xml
 +++ b/Source/Android/app/src/main/res/values/arrays.xml
 @@ -380,6 +380,7 @@
@@ -4171,29 +4578,39 @@ diff --git a/Source/Android/app/src/main/res/values/arrays.xml b/Source/Android/
  
      <string-array name="gbaLinkScaleModeEntries">
 diff --git a/Source/Android/app/src/main/res/values/strings.xml b/Source/Android/app/src/main/res/values/strings.xml
+index 3857a56..ef797c9 100644
 --- a/Source/Android/app/src/main/res/values/strings.xml
 +++ b/Source/Android/app/src/main/res/values/strings.xml
-@@ -887,6 +887,9 @@ It can efficiently compress both junk data and encrypted Wii data.
+@@ -887,6 +887,16 @@ It can efficiently compress both junk data and encrypted Wii data.
      <string name="gcpad_am_baseboard">Triforce Baseboard</string>
      <string name="gcpad_gc_adapter">GameCube Adapter</string>
      <string name="gcpad_emulated_gba">Emulated GBA</string>
 +    <string name="gcpad_gba_network">GBA (network: GBA Duo)</string>
 +    <string name="gcpad_gba_network_header">GBA on another device</string>
-+    <string name="gcpad_gba_network_description">Start the GameCube game, then in GBA Duo on the other device open the pause menu, Controls, and pick this Dolphin under Dolphin link. Both devices must be on the same Wi-Fi (or one on the other\'s hotspot). This device: %1$s</string>
++    <string name="gcpad_gba_network_search">Find GBA Duo</string>
++    <string name="gcpad_gba_network_this_device">This Dolphin: %1$s</string>
++    <string name="gcpad_gba_network_no_network">no network</string>
++    <string name="gcpad_gba_network_none">GBA Duo: none heard yet. Tap to search the whole network for 30 s.</string>
++    <string name="gcpad_gba_network_heard">GBA Duo heard: %1$s</string>
++    <string name="gcpad_gba_network_how">In GBA Duo: Settings, Controls, Dolphin link (press A there to search too). The cable goes in once the GameCube game runs. Both devices on the same Wi-Fi, or one on the other\'s hotspot.</string>
++    <string name="gcpad_gba_network_searching">Searching the whole network… %1$d s</string>
++    <string name="gcpad_gba_network_search_done">Search done. If GBA Duo is still missing, check both devices show the same network (the first three numbers of the address), and that the router\'s guest network or AP isolation is off.</string>
  
      <string name="dual_screen_external_display">Use External Display</string>
      <string name="dual_screen_external_display_description">Automatically use an external display when GBA Link or Wii pointer touchpad support is configured.</string>
 diff --git a/Source/Core/Core/HW/SI/SI_DeviceGBA.cpp b/Source/Core/Core/HW/SI/SI_DeviceGBA.cpp
+index ef8b908..ef5d08a 100644
 --- a/Source/Core/Core/HW/SI/SI_DeviceGBA.cpp
 +++ b/Source/Core/Core/HW/SI/SI_DeviceGBA.cpp
-@@ -18,6 +18,24 @@
+@@ -18,6 +18,25 @@
  #include "Core/HW/SI/SI_Device.h"
  #include "Core/HW/SystemTimers.h"
  #include "Core/System.h"
 +#include "Core/Config/MainSettings.h"
 +
-+#if defined(__linux__) || defined(__ANDROID__)
-+// Dolphin Duo: GBA Duo finds this Dolphin on the local network (GBA Duo's docs/DOLPHIN-LINK.md)
++#if defined(__linux__) && !defined(__ANDROID__)
++// Dolphin Duo: GBA Duo finds this Dolphin on the local network (GBA Duo's docs/DOLPHIN-LINK.md).
++// On Android GbaNetDiscovery.kt does it, for as long as the app is open (not only in a game).
 +#define DUO_GBA_BEACON 1
 +#include <arpa/inet.h>
 +#include <fcntl.h>
@@ -4211,7 +4628,7 @@ diff --git a/Source/Core/Core/HW/SI/SI_DeviceGBA.cpp b/Source/Core/Core/HW/SI/SI
  
  namespace SerialInterface
  {
-@@ -34,6 +52,107 @@ Common::Flag s_server_running;
+@@ -34,6 +53,107 @@ Common::Flag s_server_running;
  
  constexpr auto SEND_MAX_SIZE = 5, RECV_MAX_SIZE = 5;
  
@@ -4319,7 +4736,7 @@ diff --git a/Source/Core/Core/HW/SI/SI_DeviceGBA.cpp b/Source/Core/Core/HW/SI/SI
  // --- GameBoy Advance "Link Cable" ---
  
  static void GBAConnectionWaiter()
-@@ -56,9 +175,17 @@ static void GBAConnectionWaiter()
+@@ -56,9 +176,17 @@ static void GBAConnectionWaiter()
    server.setBlocking(false);
    clock_server.setBlocking(false);
  
@@ -4337,7 +4754,7 @@ diff --git a/Source/Core/Core/HW/SI/SI_DeviceGBA.cpp b/Source/Core/Core/HW/SI/SI
      if (server.accept(*new_client) == sf::Socket::Status::Done)
      {
        std::lock_guard lk(s_cs_gba);
-@@ -76,6 +203,10 @@ static void GBAConnectionWaiter()
+@@ -76,6 +204,10 @@ static void GBAConnectionWaiter()
  
      Common::SleepCurrentThread(1);
    }
