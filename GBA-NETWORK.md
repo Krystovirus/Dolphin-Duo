@@ -3,8 +3,9 @@
 A GameCube port can be a GBA on another device: **GBA (network: GBA Duo)**.
 Dolphin's own GBA (TCP) device (TCP 54970 data, 49420 clock) is the cable; this
 build adds it to Android's port list and lets GBA Duo find this Dolphin on the
-local network by itself. `GbaNetDiscovery.kt` runs while the app is open (not
-only in a game): while a port is set to GBA (network), it answers GBA Duo's
+local network by itself. `GbaNetDiscovery.kt` starts when asked: **Find GBA Duo** on the port's page,
+or a GameCube game starting with a port set to GBA (network); then, while the
+app is open, while a port is set to GBA (network), it answers GBA Duo's
 query (UDP 54971) and sends a beacon every 2 s to UDP 54972 (name, ports), by
 broadcast and straight to every GBA Duo it heard. The port's page has
 **Find GBA Duo**: for 30 s the beacon also goes to every address of the
@@ -16,7 +17,7 @@ during a game only.)
 ## Русский
 
 1. Settings → GameCube Input → GameCube Controller N → **GBA (network: GBA Duo)**.
-2. На странице порта нажми **Find GBA Duo**: 30 с поиска по всей сети, там же адрес этого устройства и найденные GBA Duo.
+2. На странице порта нажми **Find GBA Duo**: Dolphin становится видимым и 30 с ищет по всей сети; там же адрес этого устройства и найденные GBA Duo. Сам по себе Dolphin ничего не ищет, только после кнопки или когда запускается игра с таким портом.
 3. На втором устройстве в GBA Duo: Настройки → Управление → **Связь с Dolphin** (A — тоже поиск по всей сети), выбери это устройство. Можно до запуска игры: кабель подключится, когда игра GameCube запустится.
 4. Оба устройства в одной Wi-Fi (или одно на точке доступа другого); гостевая сеть и «изоляция клиентов» в роутере мешают.
 

@@ -4126,37 +4126,23 @@ index 5ff6ff0..abffdd6 100644
      <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA"/>
      <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA"/>
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/DolphinApplication.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/DolphinApplication.kt
-index 6b7596f..a811505 100644
+index 6b7596f..2bddca0 100644
 --- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/DolphinApplication.kt
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/DolphinApplication.kt
-@@ -6,6 +6,7 @@ import android.app.Activity
- import android.app.Application
- import android.content.Context
- import android.hardware.usb.UsbManager
-+import org.dolphinemu.dolphinemu.features.dualscreen.GbaNetDiscovery
- import org.dolphinemu.dolphinemu.utils.ActivityTracker
- import org.dolphinemu.dolphinemu.utils.DirectoryInitialization
- import org.dolphinemu.dolphinemu.utils.GCAdapter
-@@ -27,6 +28,13 @@ class DolphinApplication : Application() {
+@@ -27,6 +27,7 @@ class DolphinApplication : Application() {
          if (DirectoryInitialization.shouldStart(applicationContext)) {
              DirectoryInitialization.start(applicationContext)
          }
 +
-+        // Dolphin Duo: GBA Duo can find this Dolphin while the app is open, not only in a game
-+        try {
-+            GbaNetDiscovery.start(applicationContext)
-+        } catch (e: Throwable) {
-+            android.util.Log.e("DolphinApplication", "GBA network discovery: $e")
-+        }
      }
  
      companion object {
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt
 new file mode 100644
-index 0000000..9ca9d41
+index 0000000..515b418
 --- /dev/null
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/GbaNetDiscovery.kt
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,269 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +package org.dolphinemu.dolphinemu.features.dualscreen
@@ -4180,9 +4166,10 @@ index 0000000..9ca9d41
 +/**
 + * Dolphin Duo: GBA Duo finds this Dolphin on the local network (GBA Duo's docs/DOLPHIN-LINK.md).
 + *
-+ * It runs for as long as the app is open, not only during a game, so GBA Duo can pick this Dolphin
-+ * before the GameCube game starts (the cable itself, Dolphin's GBA (TCP) device, goes in once it runs).
-+ * While a GameCube port is set to "GBA (network)", or while [search] runs, it answers GBA Duo's
++ * Nothing runs until it's asked for: the GBA (network) port's page's "Find GBA Duo" ([search]), or a
++ * GameCube game starting with a port set to GBA (network) ([startIfNetworkPort]). From then on, while the
++ * app is open, GBA Duo can pick this Dolphin, before the game too (the cable itself, Dolphin's GBA (TCP)
++ * device, goes in once the game runs). While a port is set to "GBA (network)", or while [search] runs, it answers GBA Duo's
 + * query ("GBA-DUO-QUERY 1", UDP 54971) and sends its beacon to UDP 54972 every 2 s:
 + *   DOLPHIN-DUO-GBA 1 / name=<device> / ports=<the GameCube ports set to it>
 + * by broadcast, and straight to every GBA Duo heard. [search] also sends it to every address of
@@ -4222,6 +4209,19 @@ index 0000000..9ca9d41
 +                isDaemon = true
 +                start()
 +            }
++        }
++    }
++
++    @JvmStatic
++    fun isRunning(): Boolean = thread?.isAlive == true
++
++    /** A GameCube game starts: listen if a port is set to GBA (network) (EmulationActivity). */
++    @JvmStatic
++    fun startIfNetworkPort(context: Context) {
++        try {
++            if (ports().isNotEmpty()) start(context)
++        } catch (e: Throwable) {
++            Log.e(TAG, "start: $e")
 +        }
 +    }
 +
@@ -4466,7 +4466,7 @@ index c52964f..edade11 100644
  
      override val setting: AbstractSetting? = null
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
-index 0075d90..d3a6515 100644
+index 0075d90..201dc35 100644
 --- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
 @@ -7,9 +7,12 @@ import android.content.pm.PackageManager
@@ -4490,7 +4490,7 @@ index 0075d90..d3a6515 100644
  import org.dolphinemu.dolphinemu.features.input.model.ControlGroupEnabledSetting
  import org.dolphinemu.dolphinemu.features.input.model.InputMappingBooleanSetting
  import org.dolphinemu.dolphinemu.features.input.model.InputMappingDoubleSetting
-@@ -2678,10 +2682,73 @@ class SettingsFragmentPresenter(
+@@ -2678,10 +2682,74 @@ class SettingsFragmentPresenter(
          }
      }
  
@@ -4506,7 +4506,9 @@ index 0075d90..d3a6515 100644
 +            )
 +        )
 +        sb.append('\n')
-+        if (heard.isEmpty()) {
++        if (!GbaNetDiscovery.isRunning()) {
++            sb.append(context.getString(R.string.gcpad_gba_network_off))
++        } else if (heard.isEmpty()) {
 +            sb.append(context.getString(R.string.gcpad_gba_network_none))
 +        } else {
 +            sb.append(
@@ -4549,7 +4551,6 @@ index 0075d90..d3a6515 100644
          when (gcPadType) {
 +            5 -> {
 +                // Dolphin Duo: a GBA on another device (GBA Duo) over the network
-+                GbaNetDiscovery.start(context)
 +                sl.add(HeaderSetting(context, R.string.gcpad_gba_network_header, 0))
 +                sl.add(
 +                    RunRunnable(
@@ -4585,10 +4586,10 @@ index 8ae490d..a3bc387 100644
  
      <string-array name="gbaLinkScaleModeEntries">
 diff --git a/Source/Android/app/src/main/res/values/strings.xml b/Source/Android/app/src/main/res/values/strings.xml
-index 3857a56..ef797c9 100644
+index 3857a56..9c639f2 100644
 --- a/Source/Android/app/src/main/res/values/strings.xml
 +++ b/Source/Android/app/src/main/res/values/strings.xml
-@@ -887,6 +887,16 @@ It can efficiently compress both junk data and encrypted Wii data.
+@@ -887,6 +887,17 @@ It can efficiently compress both junk data and encrypted Wii data.
      <string name="gcpad_am_baseboard">Triforce Baseboard</string>
      <string name="gcpad_gc_adapter">GameCube Adapter</string>
      <string name="gcpad_emulated_gba">Emulated GBA</string>
@@ -4597,6 +4598,7 @@ index 3857a56..ef797c9 100644
 +    <string name="gcpad_gba_network_search">Find GBA Duo</string>
 +    <string name="gcpad_gba_network_this_device">This Dolphin: %1$s</string>
 +    <string name="gcpad_gba_network_no_network">no network</string>
++    <string name="gcpad_gba_network_off">Not visible to GBA Duo yet. Tap to make this Dolphin visible and search the whole network for 30 s (it also becomes visible when a GameCube game starts).</string>
 +    <string name="gcpad_gba_network_none">GBA Duo: none heard yet. Tap to search the whole network for 30 s.</string>
 +    <string name="gcpad_gba_network_heard">GBA Duo heard: %1$s</string>
 +    <string name="gcpad_gba_network_how">In GBA Duo: Settings, Controls, Dolphin link (press A there to search too). The cable goes in once the GameCube game runs. Both devices on the same Wi-Fi, or one on the other\'s hotspot.</string>
@@ -4772,3 +4774,25 @@ index ef8b908..ef5d08a 100644
  }
  
  void GBAConnectionWaiter_Shutdown()
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/activities/EmulationActivity.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/activities/EmulationActivity.kt
+index 94992df..d01982e 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/activities/EmulationActivity.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/activities/EmulationActivity.kt
+@@ -43,6 +43,7 @@ import org.dolphinemu.dolphinemu.features.dualscreen.ExternalDisplayManager
+ import org.dolphinemu.dolphinemu.features.dualscreen.GbaBootManager
+ import org.dolphinemu.dolphinemu.features.dualscreen.GbaHostBridge
+ import org.dolphinemu.dolphinemu.features.dualscreen.GbaLinkSettings
++import org.dolphinemu.dolphinemu.features.dualscreen.GbaNetDiscovery
+ import org.dolphinemu.dolphinemu.features.infinitybase.InfinityConfig
+ import org.dolphinemu.dolphinemu.features.infinitybase.model.Figure
+ import org.dolphinemu.dolphinemu.features.infinitybase.ui.FigureSlot
+@@ -261,6 +262,9 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
+         settings.loadSettings()
+         externalDisplayManager = ExternalDisplayManager(this)
+ 
++        // Dolphin Duo: a port set to GBA (network): GBA Duo can find this Dolphin from now on
++        GbaNetDiscovery.startIfNetworkPort(this)
++
+         // Set these options now so that the SurfaceView the game renders into is the right size.
+         enableFullscreenImmersive()
+ 
