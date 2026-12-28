@@ -17,6 +17,14 @@ change('applicationId = "org.dolphinemu.dolphinemu"', 'applicationId = "io.githu
 change('versionCode = getBuildVersionCode()', 'versionCode = ' + code)
 change('versionName = getGitVersion()', 'versionName = "' + version + '"')
 change('"app_name_suffixed", "Dolphin Emulator"', '"app_name_suffixed", "Dolphin Duo"')
+# Preview builds must never install over the release app or each other.
+if version.endswith("-preview") or version.startswith("master-"):
+    master = version.startswith("master-")
+    suffix = "dev" + version.split("-")[1] if master else "preview" + version.split("-")[0]
+    label = "Duo Master " + version.split("-")[1][:7] if master else "Dolphin Duo " + version.split("-")[0] + " Test"
+    change('applicationId = "io.github.krystovirus.dolphinduo"',
+           f'applicationId = "io.github.krystovirus.dolphinduo.{suffix}"')
+    change('"app_name_suffixed", "Dolphin Duo"', f'"app_name_suffixed", "{label}"')
 change('abiFilters += listOf("arm64-v8a", "x86_64")','abiFilters += listOf("arm64-v8a")')
 change('ndkVersion = "30.0.15729638"', 'ndkVersion = "30.0.16248370"')
 change('version = "3.25.0+"','version = "3.31.6"')
@@ -29,6 +37,17 @@ manifest = (app/'src/main/AndroidManifest.xml').read_text('utf8')
 if manifest.count('$'+'{applicationId}.') < 2 or 'org.dolphinemu.dolphinemu.' in manifest:
     raise SystemExit('Check Android authorities before packaging')
 java = app/'src/main/java/org/dolphinemu/dolphinemu'
+# Keep Dolphin's own imports unchanged. NetPlay and optional NAND imports may move.
+presenter = (java/'ui/main/MainPresenter.kt').read_text('utf8')
+imports = [line for line in presenter.splitlines() if line.startswith("import ")]
+if len(set(imports)) != len(imports) or any(
+    imports.count("import org.dolphinemu.dolphinemu." + name) != 1
+    for name in ("activities.EmulationActivity", "features.dualscreen.GbaBootManager",
+                 "features.netplay.ui.NetplaySetupActivity")
+):
+    raise SystemExit("Check MainPresenter imports after applying the Android patch")
+if "GbaBootManager.launchGameBoyPlayer(activity, path)" not in presenter:
+    raise SystemExit("Missing Game Boy Player launch path")
 def require(path,*symbols):
     data = Path(path).read_text('utf8')
     for s in symbols:

@@ -2896,21 +2896,11 @@ new file mode 100644
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/ui/main/MainPresenter.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/ui/main/MainPresenter.kt
 --- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/ui/main/MainPresenter.kt
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/ui/main/MainPresenter.kt
-@@ -16,12 +16,13 @@
+@@ -16,3 +16,4 @@
  import org.dolphinemu.dolphinemu.BuildConfig
  import org.dolphinemu.dolphinemu.R
- import org.dolphinemu.dolphinemu.activities.EmulationActivity
 +import org.dolphinemu.dolphinemu.features.dualscreen.GbaBootManager
-+import org.dolphinemu.dolphinemu.features.netplay.ui.NetplaySetupActivity
- import org.dolphinemu.dolphinemu.features.settings.model.BooleanSetting
- import org.dolphinemu.dolphinemu.features.settings.ui.MenuTag
- import org.dolphinemu.dolphinemu.features.sysupdate.ui.SystemMenuNotInstalledDialogFragment
- import org.dolphinemu.dolphinemu.features.sysupdate.ui.SystemUpdateProgressBarDialogFragment
- import org.dolphinemu.dolphinemu.features.sysupdate.ui.SystemUpdateViewModel
--import org.dolphinemu.dolphinemu.features.netplay.ui.NetplaySetupActivity
- import org.dolphinemu.dolphinemu.fragments.AboutDialogFragment
- import org.dolphinemu.dolphinemu.model.GameFileCache
- import org.dolphinemu.dolphinemu.services.GameFileCacheManager
+ import org.dolphinemu.dolphinemu.activities.EmulationActivity
 @@ -61,7 +62,14 @@
          if (uri != null) {
              FileBrowserHelper.runAfterExtensionCheck(
