@@ -1,25 +1,24 @@
 # Dolphin Duo · GameCube + GBA Link
 
-[**Download APK · Скачать APK**](https://github.com/Krystovirus/Dolphin-Duo/releases/download/v2609-398-duo.1/Dolphin-Duo-2609-398-duo.1-arm64.apk) · [Releases / Релизы](https://github.com/Krystovirus/Dolphin-Duo/releases) · [Source / Исходники](https://github.com/Krystovirus/Dolphin-Duo/releases/download/v2609-398-duo.1/Dolphin-Duo-2609-398-duo.1-source.tar.gz) · [SHA-256](https://github.com/Krystovirus/Dolphin-Duo/releases/download/v2609-398-duo.1/SHA256SUMS.txt)
+[**Download APK · Скачать APK**](https://github.com/Krystovirus/Dolphin-Duo/releases/download/v2609-398-duo.4/Dolphin-Duo-2609-398-duo.4-arm64.apk) · [Releases / Релизы](https://github.com/Krystovirus/Dolphin-Duo/releases) · [Source / Исходники](https://github.com/Krystovirus/Dolphin-Duo/releases/download/v2609-398-duo.4/Dolphin-Duo-2609-398-duo.4-source.tar.gz) · [SHA-256](https://github.com/Krystovirus/Dolphin-Duo/releases/download/v2609-398-duo.4/SHA256SUMS.txt)
 
-**2609-398-duo.1** · Android ARM64 · `io.github.krystovirus.dolphinduo` · Pre-release
+**2609-398-duo.4** · Android ARM64 · `io.github.krystovirus.dolphinduo`
 
-An unofficial build of [Dolphin](https://github.com/dolphin-emu/dolphin) for dual-screen handhelds. GameCube runs on the main screen. The second display can show a linked Game Boy Advance. Android needs to expose it as an independent presentation display. This release has passed build and simulated display tests. Testing on a physical Retroid Pocket Duo is still pending.
+An unofficial build of [Dolphin](https://github.com/dolphin-emu/dolphin) for dual-screen handhelds. GameCube runs on the main screen. The second display can show a linked Game Boy Advance. Android needs to expose it as an independent presentation display. The experimental automatic widescreen profiles were tested on a Retroid Pocket Duo. Results vary by game, region and disc revision.
 
 ## Русский
 
-### Duo Wide (экспериментальная)
+### Поиск игр и автопрофили 16:9
 
-В сборках из этой ветки откройте **Graphics Settings → Enhancements → Duo Wide**. В опубликованном APK 2609-398-duo.1 этой функции ещё нет.
+Добавь общую папку игр. Dolphin Duo по умолчанию проверяет подпапки, в том числе каталоги с несколькими дисками. Если раньше поиск был отключён вручную, включи **Настройки → Конфигурация → Пути → Поиск в подпапках** и обнови список.
 
-- Режим по умолчанию выключен. Для проверки включите его в настройках отдельной игры. Оставьте **Widescreen Hack** выключенным — Duo Wide сам использует ту же коррекцию перспективы. При включённом стереорежиме профиль не применяется.
-- На время работы профиль подстраивает 3D-обзор под окно и отключает обрезку. Он сохраняет прежние настройки и не меняет внутреннее разрешение. Меню и индикаторы могут растягиваться.
-- Если по краям пропадают объекты или фон, отключите Duo Wide для этой игры. При наличии родного режима 16:9 или совместимого кода Gecko/AR используйте его отдельно. Менять образ игры не нужно.
-- В основной ветке нет отдельной коррекции интерфейса из тестовой версии. Она могла разделить кадр на полосы в Need for Speed Underground 2.
+**Графика → Улучшения → Автопрофили 16:9 для GameCube** включены по умолчанию. [Каталог](CULLING.md) содержит 546 сочетаний ID и ревизии. Для 19 из них есть отдельные правки видимости. Функция экспериментальная. Для подходящего профиля эмулятор может включить читы на один сеанс. Ручные коды имеют приоритет. При отсутствии профиля работает Duo Wide. В NFS Underground 2 включи 16:9 в самой игре.
+
+Оставь ручные **Duo Wide** и **Widescreen Hack** выключенными. Если исчезают объекты, отключи автопрофили для этой игры и перезапусти её. Автопрофили не применяются к Wii.
 
 ### Установка и сохранения
 
-1. Установи APK рядом со старым Dolphin и сначала открой **Dolphin Duo** напрямую. У приложений разные данные. ES-DE продолжит запускать тот эмулятор, который был выбран раньше.
+1. Установи APK поверх основной **Dolphin Duo**. Официальный Dolphin и тестовые сборки останутся отдельно. У приложений разные данные. ES-DE продолжит запускать тот эмулятор, который был выбран раньше.
 2. Если нужно перенести данные, сохрани игру обычным способом. В старом Dolphin открой **Settings → Config → User Data → Export User Data** и сохрани ZIP вне папки приложения. Оставь резервную копию.
 3. Только в свежей установке **Duo** выбери **Settings → Config → User Data → Import User Data**. Импорт заменяет все данные в приложении, где его запускают. При необходимости заново разреши доступ к папке игр на карте памяти и выбери BIOS. Проверь обычные сохранения перед переходом. Быстрые сохранения могут зависеть от версии.
 
@@ -43,14 +42,13 @@ Install the ARM64 APK alongside your existing Dolphin. For migration, export a Z
 
 For [Four Swords Adventures](https://wiki.dolphin-emu.org/index.php?title=The_Legend_of_Zelda:_Four_Swords_Adventures), select **GameCube Input → GameCube Controller 1 → Emulated GBA**, map the GBA controls, and choose your own 16 KiB BIOS under **Config → GameCube → GBA Settings**. Leave **GBA ROM 1** empty for multiboot. Enable **Config → Interface → Use External Display** and **GBA Link → Use External Display for GBA Link**. Launch the GameCube game and enter a house or cave. Check **Show GBA Screen** in the emulation menu to diagnose display routing. No games or BIOS are included.
 
-### Duo Wide (experimental)
+### Game folders and automatic GameCube 16:9 profiles
 
-In builds from this branch, open **Graphics Settings → Enhancements → Duo Wide**. The published 2609-398-duo.1 APK predates this feature.
+Add the parent folder. Subfolders, including multi-disc sets, are scanned by default. If explicitly disabled, turn on **Settings → Config → Paths → Search Subfolders** and refresh the game list.
 
-- The switch defaults to off. Try it per game. Leave **Widescreen Hack** off because Duo Wide already uses its perspective correction. The profile is inactive in stereo mode.
-- It fits the 3D view to the game window and disables cropping while active. Saved preferences and internal resolution stay unchanged. Menus and indicators can stretch.
-- If scenery disappears near the edges, disable Duo Wide for that game. Use native widescreen or a compatible Gecko/AR widescreen code on its own when available. The game image stays intact.
-- This branch omits the lab HUD correction that could split the frame into strips in Need for Speed Underground 2.
+**Graphics Settings → Enhancements → Automatic 16:9 profiles for GameCube** defaults to on. The experimental [catalog](CULLING.md) covers 546 ID and revision pairs, including 19 profiles addressing visibility. A profile may enable cheats for this session. Active manual codes take priority. Unmatched games use Duo Wide. In NFS Underground 2 enable 16:9 in the game menu.
+
+Leave manual **Duo Wide** and **Widescreen Hack** off. If rendering breaks, disable automatic profiles for that game and restart it. Wii is excluded. This APK updates the regular Dolphin Duo app. Lab builds keep separate data.
 
 ## Maintenance
 

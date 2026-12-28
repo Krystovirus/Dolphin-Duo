@@ -14,8 +14,8 @@ on:
         default: true
         required: true
   push:
-    branches: [main, 'build/**']
-    paths: ['checks/**', 'tools/*.py', 'duo.patch', 'configure.py', 'build.sh', 'verify.py', 'upstream.txt', 'version-*.txt', '.github/workflows/build.yml']
+    branches: [main, 'build/**', 'lab/duo-release-4']
+    paths: ['culling.py', 'widecodes.py', 'test_culling.py', 'test_scan.py', 'checks/**', 'tools/*.py', 'duo.patch', 'configure.py', 'build.sh', 'verify.py', 'upstream.txt', 'version-*.txt', '.github/workflows/build.yml']
 permissions:
   contents: read
 jobs:
@@ -82,7 +82,7 @@ jobs:
             --exclude=upstream/Source/Android/app/.cxx --exclude=upstream/Source/Android/app/build \
             --exclude=upstream/Source/Android/benchmark/build --exclude=upstream/Source/Android/build \
             --exclude=upstream/Source/Android/local.properties \
-            -czf Dolphin-Duo-source.tar.gz upstream README.md LICENSE duo.patch build.sh configure.py verify.py upstream.txt submodules.txt version-*.txt .github/workflows checks tools
+            -czf Dolphin-Duo-source.tar.gz upstream README.md LICENSE duo.patch build.sh configure.py verify.py widecodes.py culling.py test_culling.py test_scan.py CULLING.md upstream.txt submodules.txt version-*.txt .github/workflows checks tools
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: env.CHECK_ONLY != 'true'
         with:
